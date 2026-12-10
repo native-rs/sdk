@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="media/banner.webp" width="960" alt="sdk · Общая основа в коде.">
+  <img src="media/banner.gif" width="920" alt="sdk · Общая основа в коде.">
 </p>
 
 <h1 align="center">sdk</h1>
