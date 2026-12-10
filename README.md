@@ -1,27 +1,46 @@
 <p align="center">
-  <img src="media/banner.gif" width="920" alt="sdk · Общая основа в коде.">
+  <a href="media/banner.gif">
+    <picture>
+      <source media="(prefers-reduced-motion: no-preference)" srcset="media/cover-motion.webp" type="image/webp">
+      <img src="media/cover.png" alt="SDK · Общая основа для утилит native." width="920" height="306">
+    </picture>
+  </a>
 </p>
 
-<h1 align="center">sdk</h1>
-
-<p align="center">Общий набор Rust-библиотек для утилит native. Он нужен, чтобы решать повторяющиеся задачи один раз и быстрее доводить новое приложение до рабочего состояния.</p>
+<h1 align="center">SDK · Общая основа для утилит native.</h1>
 
 <p align="center">
-  <a href="https://github.com/native-rs"><img src="media/action-1.png" width="149" height="37" alt="Открыть native."></a>
-  <a href="https://github.com/native-rs/sdk/issues"><img src="media/action-2.png" width="195" height="37" alt="Идеи и обратная связь"></a>
+  Общий набор Rust-библиотек для утилит native. Он нужен, чтобы решать повторяющиеся задачи один раз и быстрее доводить новое приложение до рабочего состояния.
 </p>
 
 <p align="center">
-  <img src="media/badge-1.png" width="72" height="27" alt="Windows">
-  <img src="media/badge-2.png" width="97" height="27" alt="В разработке">
+  <a href="https://github.com/native-rs/sdk/issues/new"><img src="media/cta-1.png" width="192" height="39" alt="Предложить сценарий"></a>
+  <a href="https://github.com/native-rs#компоненты"><img src="media/cta-2.png" width="152" height="39" alt="Все компоненты"></a>
 </p>
 
-> Проект в работе. Здесь описано, что готовится для первой версии.
+<p align="center">
+  <img src="media/status-1.png" width="80" height="27" alt="Windows">
+  <img src="media/status-2.png" width="108" height="27" alt="В разработке">
+</p>
+
+<p align="center">
+  <a href="#что-готовим">Что готовим</a> · <a href="#пример">Сценарий</a> · <a href="media/banner.gif">Открыть анимацию</a>
+</p>
+
+> Готовится первый выпуск.
 
 ## Что готовим
 
-- **Переиспользовать проверенное.** Собирать общие механизмы в одном месте и подключать их из приложений.
-- **Держать поведение предсказуемым.** Развивать повторяющиеся части так, чтобы привычные действия в утилитах ощущались одинаково.
-- **Оставлять приложения небольшими.** Подключать нужные части библиотеки под конкретную утилиту.
+<table>
+  <tr><td width="33%" valign="top"><strong>Переиспользовать проверенное</strong><br>Собирать общие механизмы в одном месте и подключать их из приложений.</td><td width="33%" valign="top"><strong>Держать поведение предсказуемым</strong><br>Развивать повторяющиеся части так, чтобы привычные действия в утилитах ощущались одинаково.</td><td width="33%" valign="top"><strong>Оставлять приложения небольшими</strong><br>Подключать нужные части библиотеки под конкретную утилиту.</td></tr>
+</table>
 
-<p align="center"><a href="https://github.com/native-rs">native. · Windows, refined.</a></p>
+## Пример
+
+**Общий сценарий у разных утилит.** Переиспользовать общие механизмы в разных приложениях и сохранить одно и то же поведение, когда человек выполняет знакомое действие.
+
+## В составе native.
+
+[Bridge](https://github.com/native-rs/bridge) · [Benchmarks](https://github.com/native-rs/benchmarks)
+
+[Весь каталог](https://github.com/native-rs#компоненты)
