@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+native-contracts = { path = "../native-contracts" }
 semver = { version = "1", features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true

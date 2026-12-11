@@ -366,6 +366,8 @@ dependencies = [
 name = "native-diagnostics"
 version = "0.1.0"
 dependencies = [
+ "fs2",
+ "native-contracts",
  "serde",
  "serde_json",
  "tempfile",
@@ -385,6 +387,7 @@ name = "native-release"
 version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
+ "native-contracts",
  "semver",
  "serde",
  "serde_json",
@@ -397,7 +400,6 @@ dependencies = [
 name = "native-ui"
 version = "0.1.0"
 dependencies = [
- "serde",
  "serde_json",
 ]
 
