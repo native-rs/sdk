@@ -3,7 +3,7 @@
   <img src="media/sdk-light.svg" alt="native. / sdk" width="100%">
 </picture>
 
-Общий набор Rust-библиотек для утилит native. Он нужен, чтобы решать повторяющиеся задачи один раз и быстрее доводить новое приложение до рабочего состояния.
+<picture><source media="(prefers-color-scheme: dark)" srcset="media/logo-dark.svg"><img src="media/logo-light.svg" width="24" height="24" alt=""></picture> Общий набор Rust-библиотек для утилит native. Он нужен, чтобы решать повторяющиеся задачи один раз и быстрее доводить новое приложение до рабочего состояния.
 
 В разработке · [Проверки SDK](docs/verification.md) · [Предложить сценарий](https://github.com/native-rs/sdk/issues/new)
 
