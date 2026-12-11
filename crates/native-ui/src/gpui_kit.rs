@@ -67,7 +67,9 @@ impl NativeTheme {
             .items_center()
             .justify_center()
             .child(label.into());
-        if let Some(border) = style.border {
+        if let Some(focus) = style.focus {
+            el = el.border_2().border_color(gpui_rgb(focus));
+        } else if let Some(border) = style.border {
             el = el.border_1().border_color(gpui_rgb(border));
         }
         el
@@ -76,7 +78,7 @@ impl NativeTheme {
     /// Clean native list row for `Path`, `Clip`, `Run`, and menus.
     pub fn list_row(&self, state: Interaction) -> Div {
         let style = self.tokens.row(state);
-        div()
+        let mut el = div()
             .h(px(f32::from(self.tokens.metrics.row_height)))
             .px(px(f32::from(self.tokens.metrics.gap_sm)))
             .rounded(px(f32::from(self.tokens.metrics.control_radius)))
@@ -84,6 +86,10 @@ impl NativeTheme {
             .text_color(gpui_rgb(style.text))
             .flex()
             .items_center()
-            .gap(px(f32::from(self.tokens.metrics.gap_sm)))
+            .gap(px(f32::from(self.tokens.metrics.gap_sm)));
+        if let Some(focus) = style.focus {
+            el = el.border_2().border_color(gpui_rgb(focus));
+        }
+        el
     }
 }
