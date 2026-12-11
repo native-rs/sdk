@@ -8,6 +8,10 @@ publish.workspace = true
 
 [features]
 inter = []
+gpui = ["dep:gpui"]
+
+[dependencies]
+gpui = { version = "0.3", optional = true }
 
 [build-dependencies]
 serde_json.workspace = true
