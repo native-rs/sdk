@@ -6,5 +6,8 @@ rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+inter = []
+
 [build-dependencies]
 serde_json.workspace = true

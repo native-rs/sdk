@@ -33,9 +33,20 @@ fn legacy_json_round_trips_in_place_for_an_active_application() {
     let path = temp.path().join("settings.json");
     let file = JsonFile::new(&path);
     assert_eq!(file.load::<Capture>().unwrap(), None);
-    file.save(&Capture { remember_mode: true }).unwrap();
-    assert_eq!(file.load::<Capture>().unwrap(), Some(Capture { remember_mode: true }));
-    assert_eq!(serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap(), json!({"remember_mode": true}));
+    file.save(&Capture {
+        remember_mode: true,
+    })
+    .unwrap();
+    assert_eq!(
+        file.load::<Capture>().unwrap(),
+        Some(Capture {
+            remember_mode: true
+        })
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap(),
+        json!({"remember_mode": true})
+    );
 }
 
 #[test]
@@ -47,13 +58,21 @@ fn migration_backs_up_original_and_rejects_stale_saves() {
     let file = VersionedFile::<Capture>::new(&path);
     let old = file.load().unwrap().unwrap();
     assert_eq!(old.revision, 0);
-    assert_eq!(old.value, Capture { remember_mode: true });
+    assert_eq!(
+        old.value,
+        Capture {
+            remember_mode: true
+        }
+    );
     assert_eq!(fs::read(&path).unwrap(), legacy);
     let revision = file.save(&old.value, Some(0)).unwrap();
     assert_eq!(revision, 1);
     assert_eq!(fs::read(file.backup_path()).unwrap(), legacy);
     assert_eq!(file.load().unwrap().unwrap().revision, 1);
-    assert!(matches!(file.save(&old.value, Some(0)), Err(Error::Conflict)));
+    assert!(matches!(
+        file.save(&old.value, Some(0)),
+        Err(Error::Conflict)
+    ));
 }
 
 #[test]
@@ -61,10 +80,16 @@ fn future_or_damaged_documents_remain_available_for_recovery() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("settings.json");
     let file = VersionedFile::<Capture>::new(&path);
-    let future = br#"{"app_id":"native.srez","schema_version":2,"revision":7,"settings":{},"future":true}"#;
+    let future =
+        br#"{"app_id":"native.srez","schema_version":2,"revision":7,"settings":{},"future":true}"#;
     for (bytes, is_future) in [(future.as_slice(), true), (b"{ damaged".as_slice(), false)] {
         fs::write(&path, bytes).unwrap();
-        let result = file.save(&Capture { remember_mode: true }, Some(7));
+        let result = file.save(
+            &Capture {
+                remember_mode: true,
+            },
+            Some(7),
+        );
         if is_future {
             assert!(matches!(result, Err(Error::FutureVersion(2))));
         } else {
@@ -81,7 +106,12 @@ fn legacy_save_keeps_an_unreadable_document_for_recovery() {
     let file = JsonFile::new(&path);
     for bytes in [b"{ damaged".as_slice(), br#"{"remember_mode":12}"#] {
         fs::write(&path, bytes).unwrap();
-        assert!(matches!(file.save(&Capture { remember_mode: true }), Err(Error::InvalidJson(_))));
+        assert!(matches!(
+            file.save(&Capture {
+                remember_mode: true
+            }),
+            Err(Error::InvalidJson(_))
+        ));
         assert_eq!(fs::read(&path).unwrap(), bytes);
     }
 }
@@ -90,14 +120,40 @@ fn legacy_save_keeps_an_unreadable_document_for_recovery() {
 fn concurrent_writers_cannot_publish_the_same_revision() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("settings.json");
-    VersionedFile::<Capture>::new(&path).save(&Capture { remember_mode: true }, None).unwrap();
-    let writes: Vec<_> = (0..8).map(|i| {
-        let path = path.clone();
-        thread::spawn(move || {
-            VersionedFile::<Capture>::new(&path).save(&Capture { remember_mode: i % 2 == 0 }, Some(1))
+    VersionedFile::<Capture>::new(&path)
+        .save(
+            &Capture {
+                remember_mode: true,
+            },
+            None,
+        )
+        .unwrap();
+    let writes: Vec<_> = (0..8)
+        .map(|i| {
+            let path = path.clone();
+            thread::spawn(move || {
+                VersionedFile::<Capture>::new(&path).save(
+                    &Capture {
+                        remember_mode: i % 2 == 0,
+                    },
+                    Some(1),
+                )
+            })
         })
-    }).collect();
+        .collect();
     let results: Vec<_> = writes.into_iter().map(|t| t.join().unwrap()).collect();
-    assert_eq!(results.iter().filter(|result| matches!(result, Ok(2))).count(), 1);
-    assert_eq!(results.iter().filter(|result| matches!(result, Err(Error::Conflict))).count(), 7);
+    assert_eq!(
+        results
+            .iter()
+            .filter(|result| matches!(result, Ok(2)))
+            .count(),
+        1
+    );
+    assert_eq!(
+        results
+            .iter()
+            .filter(|result| matches!(result, Err(Error::Conflict)))
+            .count(),
+        7
+    );
 }

@@ -56,10 +56,15 @@ pub struct Event<'a> {
 impl<'a> Event<'a> {
     pub fn new(component: &'a AppId, operation: Operation, code: Code) -> Self {
         Self {
-            component, operation, code,
-            timestamp_unix_ms: SystemTime::now().duration_since(UNIX_EPOCH)
+            component,
+            operation,
+            code,
+            timestamp_unix_ms: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
                 .map_or(0, |time| time.as_millis() as u64),
-            os_code: None, elapsed_ms: None, build: None,
+            os_code: None,
+            elapsed_ms: None,
+            build: None,
         }
     }
 
@@ -87,9 +92,15 @@ pub struct Journal {
 impl Journal {
     pub fn new(directory: impl Into<PathBuf>, max_bytes: u64) -> io::Result<Self> {
         if !(512..=16 * 1024 * 1024).contains(&max_bytes) {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid diagnostic log limit"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid diagnostic log limit",
+            ));
         }
-        Ok(Self { directory: directory.into(), max_bytes })
+        Ok(Self {
+            directory: directory.into(),
+            max_bytes,
+        })
     }
 
     pub fn record(&self, event: &Event<'_>) -> io::Result<()> {
@@ -106,7 +117,11 @@ impl Journal {
         if size.saturating_add(line.len() as u64) > self.max_bytes {
             fs::rename(&current, &previous)?;
         }
-        OpenOptions::new().create(true).append(true).open(current)?.write_all(&line)
+        OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(current)?
+            .write_all(&line)
     }
 
     pub fn export(&self) -> io::Result<Vec<u8>> {
@@ -134,7 +149,11 @@ impl Journal {
 
     fn lock(&self) -> io::Result<File> {
         fs::create_dir_all(&self.directory)?;
-        let file = OpenOptions::new().read(true).write(true).create(true).truncate(false)
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
             .open(self.directory.join("diagnostics.lock"))?;
         fs2::FileExt::lock_exclusive(&file)?;
         Ok(file)

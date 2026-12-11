@@ -5,7 +5,10 @@ use native_contracts::AppId;
 use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::{collections::HashSet, io::{self, Read}};
+use std::{
+    collections::HashSet,
+    io::{self, Read},
+};
 use url::Url;
 
 const MAX_CATALOG: usize = 1024 * 1024;
@@ -65,7 +68,10 @@ pub struct WindowsTarget {
 
 impl WindowsTarget {
     pub const fn x64(build: u32) -> Self {
-        Self { architecture: Architecture::X64, build }
+        Self {
+            architecture: Architecture::X64,
+            build,
+        }
     }
 }
 
@@ -97,12 +103,19 @@ struct Catalog {
 pub struct VerifiedCatalog(Catalog);
 
 impl VerifiedCatalog {
-    pub fn parse(bytes: &[u8], signature: &[u8; 64], public_key: &[u8; 32], now: u64) -> Result<Self, Error> {
+    pub fn parse(
+        bytes: &[u8],
+        signature: &[u8; 64],
+        public_key: &[u8; 32],
+        now: u64,
+    ) -> Result<Self, Error> {
         if bytes.is_empty() || bytes.len() > MAX_CATALOG {
             return Err(Error::CatalogSize);
         }
         let public_key = VerifyingKey::from_bytes(public_key).map_err(|_| Error::Signature)?;
-        public_key.verify_strict(bytes, &Signature::from_bytes(signature)).map_err(|_| Error::Signature)?;
+        public_key
+            .verify_strict(bytes, &Signature::from_bytes(signature))
+            .map_err(|_| Error::Signature)?;
         let catalog: Catalog = serde_json::from_slice(bytes)?;
         if catalog.schema_version != 1 {
             return Err(Error::UnsupportedSchema);
@@ -112,7 +125,14 @@ impl VerifiedCatalog {
         }
         let mut keys = HashSet::with_capacity(catalog.releases.len());
         for release in &catalog.releases {
-            if !release.is_valid() || !keys.insert((&release.app_id, &release.version, release.channel, release.architecture)) {
+            if !release.is_valid()
+                || !keys.insert((
+                    &release.app_id,
+                    &release.version,
+                    release.channel,
+                    release.architecture,
+                ))
+            {
                 return Err(Error::InvalidRelease);
             }
         }
@@ -124,32 +144,61 @@ impl VerifiedCatalog {
         self.0.releases.iter()
     }
 
-    pub fn update(&self, app: &str, current: &Version, channel: Channel, target: WindowsTarget, now: u64)
-        -> Result<Option<&Artifact>, Error> {
+    pub fn update(
+        &self,
+        app: &str,
+        current: &Version,
+        channel: Channel,
+        target: WindowsTarget,
+        now: u64,
+    ) -> Result<Option<&Artifact>, Error> {
         if now >= self.0.expires_at {
             return Err(Error::Expired);
         }
         if now < self.0.issued_at {
             return Err(Error::Validity);
         }
-        Ok(self.entries().filter(|release| {
-            release.app_id.as_str() == app && release.channel == channel &&
-                release.architecture == target.architecture && release.minimum_build <= target.build &&
-                release.version.cmp_precedence(current).is_gt()
-        }).max_by(|a, b| a.version.cmp_precedence(&b.version)))
+        Ok(self
+            .entries()
+            .filter(|release| {
+                release.app_id.as_str() == app
+                    && release.channel == channel
+                    && release.architecture == target.architecture
+                    && release.minimum_build <= target.build
+                    && release.version.cmp_precedence(current).is_gt()
+            })
+            .max_by(|a, b| a.version.cmp_precedence(&b.version)))
     }
 }
 
 impl Artifact {
-    pub fn app_id(&self) -> &AppId { &self.app_id }
-    pub fn version(&self) -> &Version { &self.version }
-    pub fn channel(&self) -> Channel { self.channel }
-    pub fn minimum_build(&self) -> u32 { self.minimum_build }
-    pub fn kind(&self) -> ArtifactKind { self.kind }
-    pub fn url(&self) -> &str { &self.url }
-    pub fn publisher(&self) -> &str { &self.publisher }
-    pub fn notes_url(&self) -> &str { &self.notes }
-    pub fn size(&self) -> u64 { self.size }
+    pub fn app_id(&self) -> &AppId {
+        &self.app_id
+    }
+    pub fn version(&self) -> &Version {
+        &self.version
+    }
+    pub fn channel(&self) -> Channel {
+        self.channel
+    }
+    pub fn minimum_build(&self) -> u32 {
+        self.minimum_build
+    }
+    pub fn kind(&self) -> ArtifactKind {
+        self.kind
+    }
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+    pub fn publisher(&self) -> &str {
+        &self.publisher
+    }
+    pub fn notes_url(&self) -> &str {
+        &self.notes
+    }
+    pub fn size(&self) -> u64 {
+        self.size
+    }
 
     /// Verifies catalog length and SHA-256. The installation caller checks the platform signer.
     pub fn verify_bytes(&self, mut source: impl Read) -> Result<(), Error> {
@@ -158,9 +207,13 @@ impl Artifact {
         let mut buffer = [0; 64 * 1024];
         loop {
             let len = source.read(&mut buffer)?;
-            if len == 0 { break; }
+            if len == 0 {
+                break;
+            }
             count += len as u64;
-            if count > self.size { return Err(Error::ArtifactSize); }
+            if count > self.size {
+                return Err(Error::ArtifactSize);
+            }
             sha.update(&buffer[..len]);
         }
         if count != self.size {
@@ -173,13 +226,17 @@ impl Artifact {
     }
 
     fn is_valid(&self) -> bool {
-        self.minimum_build > 0 && (1..=MAX_ARTIFACT).contains(&self.size) &&
-            (self.channel != Channel::Stable || self.version.pre.is_empty()) &&
-            self.version.build.is_empty() &&
-            self.sha256.len() == 64 && self.sha256.bytes().all(|b| b.is_ascii_hexdigit()) &&
-            !self.publisher.trim().is_empty() && self.publisher.len() <= 256 &&
-            !self.publisher.chars().any(char::is_control) &&
-            secure_url(&self.url) && secure_url(&self.notes)
+        self.minimum_build > 0
+            && (1..=MAX_ARTIFACT).contains(&self.size)
+            && (self.channel != Channel::Stable || self.version.pre.is_empty())
+            && self.version.build.is_empty()
+            && self.sha256.len() == 64
+            && self.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+            && !self.publisher.trim().is_empty()
+            && self.publisher.len() <= 256
+            && !self.publisher.chars().any(char::is_control)
+            && secure_url(&self.url)
+            && secure_url(&self.notes)
     }
 }
 
@@ -188,7 +245,10 @@ fn secure_url(raw: &str) -> bool {
         return false;
     }
     Url::parse(raw).is_ok_and(|url| {
-        url.scheme() == "https" && url.host_str().is_some() && url.username().is_empty() &&
-            url.password().is_none() && url.fragment().is_none()
+        url.scheme() == "https"
+            && url.host_str().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.fragment().is_none()
     })
 }

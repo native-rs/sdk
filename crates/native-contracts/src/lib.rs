@@ -14,8 +14,12 @@ pub struct AppId(String);
 impl AppId {
     pub fn parse(value: &str) -> Result<Self, Error> {
         let name = value.strip_prefix("native.").ok_or(Error::Identity)?;
-        if name.len() > 48 || !name.starts_with(|c: char| c.is_ascii_lowercase()) ||
-            !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+        if name.len() > 48
+            || !name.starts_with(|c: char| c.is_ascii_lowercase())
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
             return Err(Error::Identity);
         }
         Ok(Self(value.to_owned()))
@@ -160,8 +164,13 @@ impl Request {
         }
         if !matches!(
             wire.action.as_str(),
-            "bridge.hello" | "app.activate" | "app.update_readiness" | "srez.capture.open" |
-            "clip.history.pause" | "path.folder.open" | "flow.transfer.get_status"
+            "bridge.hello"
+                | "app.activate"
+                | "app.update_readiness"
+                | "srez.capture.open"
+                | "clip.history.pause"
+                | "path.folder.open"
+                | "flow.transfer.get_status"
         ) {
             return Err(Error::UnknownAction);
         }
@@ -171,7 +180,8 @@ impl Request {
             sender: wire.sender,
             action: serde_json::from_value(serde_json::json!({
                 "action": wire.action, "arguments": wire.arguments
-            })).map_err(|_| Error::Arguments)?,
+            }))
+            .map_err(|_| Error::Arguments)?,
         };
         request.validate()?;
         Ok(request)
@@ -185,9 +195,14 @@ impl Request {
             return Err(Error::RequestId);
         }
         match &self.action {
-            Action::OpenFolder { folder } if folder.is_empty() || folder.len() > 132_000 || folder.contains('\0') =>
-                Err(Error::Arguments),
-            Action::TransferStatus { operation_id } if !is_id(operation_id) => Err(Error::Arguments),
+            Action::OpenFolder { folder }
+                if folder.is_empty() || folder.len() > 132_000 || folder.contains('\0') =>
+            {
+                Err(Error::Arguments)
+            }
+            Action::TransferStatus { operation_id } if !is_id(operation_id) => {
+                Err(Error::Arguments)
+            }
             _ => Ok(()),
         }
     }
@@ -226,7 +241,12 @@ pub fn read_frame(stream: &mut impl Read) -> Result<Request, Error> {
 }
 
 fn is_id(value: &str) -> bool {
-    value.len() == 36 && value.bytes().enumerate().all(|(i, b)| {
-        if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() }
-    })
+    value.len() == 36
+        && value.bytes().enumerate().all(|(i, b)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
 }

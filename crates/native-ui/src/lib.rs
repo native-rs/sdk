@@ -1,5 +1,11 @@
 //! Shared design tokens and control states.
 
+/// Inter static faces with Latin and Cyrillic. See the bundled SIL Open Font License.
+#[cfg(feature = "inter")]
+pub const INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-400Regular.ttf");
+#[cfg(feature = "inter")]
+pub const INTER_BOLD: &[u8] = include_bytes!("../assets/fonts/Inter-700Bold.ttf");
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
@@ -25,7 +31,11 @@ impl Rgb {
     fn luminance(self) -> f64 {
         let channel = |value: u8| {
             let value = f64::from(value) / 255.0;
-            if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
         };
         0.2126 * channel(self.0) + 0.7152 * channel(self.1) + 0.0722 * channel(self.2)
     }
@@ -128,12 +138,26 @@ impl Theme {
     pub fn button(self, role: Button, state: Interaction) -> ControlStyle {
         let palette = self.colors;
         if state.disabled || state.busy {
-            return ControlStyle { fill: palette.disabled, text: palette.disabled_text, focus: None };
+            return ControlStyle {
+                fill: palette.disabled,
+                text: palette.disabled_text,
+                focus: None,
+            };
         }
         let (normal, hover, pressed, text) = match role {
-            Button::Primary => (palette.action, palette.action_hover, palette.action_pressed, palette.ink),
+            Button::Primary => (
+                palette.action,
+                palette.action_hover,
+                palette.action_pressed,
+                palette.ink,
+            ),
             Button::Quiet => (palette.paper, palette.hover, palette.pressed, palette.ink),
-            Button::Destructive => (palette.danger_fill, palette.danger_hover, palette.danger_pressed, palette.danger),
+            Button::Destructive => (
+                palette.danger_fill,
+                palette.danger_hover,
+                palette.danger_pressed,
+                palette.danger,
+            ),
         };
         let fill = if state.pressed {
             pressed
@@ -144,11 +168,19 @@ impl Theme {
         } else {
             normal
         };
-        ControlStyle { fill, text, focus: state.keyboard_focus.then_some(palette.focus) }
+        ControlStyle {
+            fill,
+            text,
+            focus: state.keyboard_focus.then_some(palette.focus),
+        }
     }
 
     pub const fn uses_motion(self, reduced_motion: bool) -> u16 {
-        if reduced_motion { 0 } else { self.motion.control_ms }
+        if reduced_motion {
+            0
+        } else {
+            self.motion.control_ms
+        }
     }
 }
 

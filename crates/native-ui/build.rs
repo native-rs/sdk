@@ -5,14 +5,23 @@ const TOKENS: &str = "tokens/native-ui.v1.json";
 
 fn main() {
     println!("cargo:rerun-if-changed={TOKENS}");
-    let tokens: Value = serde_json::from_slice(&fs::read(TOKENS).expect("read native. Design tokens"))
-        .expect("valid native. Design JSON");
+    let tokens: Value =
+        serde_json::from_slice(&fs::read(TOKENS).expect("read native. Design tokens"))
+            .expect("valid native. Design JSON");
     assert_eq!(tokens["schema_version"], 1, "unsupported Design schema");
     let mut out = String::new();
-    writeln!(out, "pub const DESIGN_REVISION: &str = {:?};", tokens["revision"].as_str().expect("Design revision")).unwrap();
+    writeln!(
+        out,
+        "pub const DESIGN_REVISION: &str = {:?};",
+        tokens["revision"].as_str().expect("Design revision")
+    )
+    .unwrap();
     out.push_str("pub const LIGHT: Theme = Theme {\ncolors: Palette {\n");
     for (role, value) in section(&tokens, "light") {
-        let hex = value.as_str().and_then(|v| v.strip_prefix('#')).filter(|v| v.len() == 6)
+        let hex = value
+            .as_str()
+            .and_then(|v| v.strip_prefix('#'))
+            .filter(|v| v.len() == 6)
             .expect("palette values are RGB hex");
         let color = u32::from_str_radix(hex, 16).expect("valid RGB hex");
         writeln!(out, "{}: Rgb::from_hex(0x{color:06x}),", field(role)).unwrap();
@@ -35,7 +44,9 @@ fn main() {
 }
 
 fn section<'a>(tokens: &'a Value, name: &str) -> &'a Map<String, Value> {
-    tokens[name].as_object().unwrap_or_else(|| panic!("missing Design section {name}"))
+    tokens[name]
+        .as_object()
+        .unwrap_or_else(|| panic!("missing Design section {name}"))
 }
 
 fn field(role: &str) -> &str {
@@ -50,6 +61,9 @@ fn numbers(out: &mut String, properties: &Map<String, Value>) {
 }
 
 fn number(out: &mut String, role: &str, value: &Value) {
-    let value = value.as_u64().and_then(|v| u16::try_from(v).ok()).expect("valid Design distance");
+    let value = value
+        .as_u64()
+        .and_then(|v| u16::try_from(v).ok())
+        .expect("valid Design distance");
     writeln!(out, "{}: {value},", field(role)).unwrap();
 }
