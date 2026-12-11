@@ -81,6 +81,22 @@ pub enum Availability {
     Unsupported,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransferMode {
+    Copy,
+    Move,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConflictPolicy {
+    Ask,
+    Skip,
+    KeepBoth,
+    Replace,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", content = "arguments", deny_unknown_fields)]
 pub enum Action {
@@ -96,6 +112,14 @@ pub enum Action {
     ClipPause { paused: bool },
     #[serde(rename = "path.folder.open")]
     OpenFolder { folder: String },
+    #[serde(rename = "flow.transfer.submit")]
+    TransferSubmit {
+        operation_id: String,
+        mode: TransferMode,
+        sources: Vec<String>,
+        destination: String,
+        conflict: ConflictPolicy,
+    },
     #[serde(rename = "flow.transfer.get_status")]
     TransferStatus { operation_id: String },
 }
@@ -170,6 +194,7 @@ impl Request {
                 | "srez.capture.open"
                 | "clip.history.pause"
                 | "path.folder.open"
+                | "flow.transfer.submit"
                 | "flow.transfer.get_status"
         ) {
             return Err(Error::UnknownAction);
@@ -195,8 +220,16 @@ impl Request {
             return Err(Error::RequestId);
         }
         match &self.action {
-            Action::OpenFolder { folder }
-                if folder.is_empty() || folder.len() > 132_000 || folder.contains('\0') =>
+            Action::OpenFolder { folder } if !file_path(folder) => Err(Error::Arguments),
+            Action::TransferSubmit {
+                operation_id,
+                sources,
+                destination,
+                ..
+            } if !is_id(operation_id)
+                || !(1..=4096).contains(&sources.len())
+                || !file_path(destination)
+                || sources.iter().any(|source| !file_path(source)) =>
             {
                 Err(Error::Arguments)
             }
@@ -249,4 +282,37 @@ fn is_id(value: &str) -> bool {
                 b.is_ascii_hexdigit()
             }
         })
+}
+
+fn file_path(path: &str) -> bool {
+    if path.len() > 132_000
+        || path.encode_utf16().count() > 32_767
+        || path.chars().any(char::is_control)
+    {
+        return false;
+    }
+    let path = path.replace('/', "\\");
+    let (path, unc) = if let Some(extended) = path.strip_prefix(r"\\?\") {
+        if extended
+            .get(..4)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("UNC\\"))
+        {
+            (&extended[4..], true)
+        } else {
+            (extended, false)
+        }
+    } else if let Some(network) = path.strip_prefix(r"\\") {
+        (network, true)
+    } else {
+        (path.as_str(), false)
+    };
+    if path.contains(['*', '?']) {
+        return false;
+    }
+    if unc {
+        let mut parts = path.split('\\');
+        return matches!((parts.next(), parts.next()), (Some(host), Some(share)) if !matches!(host, "" | "." | "..") && !matches!(share, "" | "." | ".."))
+            && !path.contains(':');
+    }
+    matches!(path.as_bytes(), [drive, b':', b'\\', rest @ ..] if drive.is_ascii_alphabetic() && !rest.contains(&b':'))
 }

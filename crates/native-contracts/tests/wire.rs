@@ -1,4 +1,6 @@
-use native_contracts::{Action, CaptureMode, ConflictPolicy, Error, Request, TransferMode, encode_frame, read_frame};
+use native_contracts::{
+    Action, CaptureMode, ConflictPolicy, Error, Request, TransferMode, encode_frame, read_frame,
+};
 use serde_json::json;
 use std::io::Cursor;
 
@@ -54,8 +56,18 @@ fn path_can_send_a_typed_flow_operation_without_accepting_device_paths() {
         conflict: ConflictPolicy::KeepBoth,
     };
     let request = Request::new(ID, "native.path", action(r"C:\Проекты\План.md")).unwrap();
-    assert_eq!(read_frame(&mut Cursor::new(encode_frame(&request).unwrap())).unwrap(), request);
-    for path in ["relative.txt", r"\\.\PhysicalDrive0", r"\\?\GLOBALROOT\Device\Harddisk0"] {
-        assert!(matches!(Request::new(ID, "native.path", action(path)), Err(Error::Arguments)));
+    assert_eq!(
+        read_frame(&mut Cursor::new(encode_frame(&request).unwrap())).unwrap(),
+        request
+    );
+    for path in [
+        "relative.txt",
+        r"\\.\PhysicalDrive0",
+        r"\\?\GLOBALROOT\Device\Harddisk0",
+    ] {
+        assert!(matches!(
+            Request::new(ID, "native.path", action(path)),
+            Err(Error::Arguments)
+        ));
     }
 }

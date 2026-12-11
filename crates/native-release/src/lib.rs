@@ -52,7 +52,7 @@ pub enum Architecture {
     Arm64,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Default, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Default, Hash, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ArtifactKind {
     #[default]
@@ -131,6 +131,7 @@ impl VerifiedCatalog {
                     &release.version,
                     release.channel,
                     release.architecture,
+                    release.kind,
                 ))
             {
                 return Err(Error::InvalidRelease);
@@ -152,6 +153,18 @@ impl VerifiedCatalog {
         target: WindowsTarget,
         now: u64,
     ) -> Result<Option<&Artifact>, Error> {
+        self.update_for_kind(app, current, channel, target, ArtifactKind::SetupExe, now)
+    }
+
+    pub fn update_for_kind(
+        &self,
+        app: &str,
+        current: &Version,
+        channel: Channel,
+        target: WindowsTarget,
+        kind: ArtifactKind,
+        now: u64,
+    ) -> Result<Option<&Artifact>, Error> {
         if now >= self.0.expires_at {
             return Err(Error::Expired);
         }
@@ -164,6 +177,7 @@ impl VerifiedCatalog {
                 release.app_id.as_str() == app
                     && release.channel == channel
                     && release.architecture == target.architecture
+                    && release.kind == kind
                     && release.minimum_build <= target.build
                     && release.version.cmp_precedence(current).is_gt()
             })

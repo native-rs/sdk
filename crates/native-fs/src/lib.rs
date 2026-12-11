@@ -10,6 +10,11 @@ use std::{
     time::SystemTime,
 };
 
+#[cfg(windows)]
+mod volume;
+#[cfg(windows)]
+pub use volume::{Drive, DriveKind, VolumeSpace, volume_space, windows_drives};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Kind {
     File,

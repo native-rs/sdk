@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "revision": "0.1.0",
+  "revision": "0.2.0",
   "light": {
     "canvas": "#F5F3F0",
     "paper": "#FDFCFB",
@@ -26,6 +26,20 @@
     "warning": "#81520F",
     "warning_fill": "#FFF1DC"
   },
+  "icons": {
+    "folder": "#AC772A",
+    "desktop": "#856A81",
+    "download": "#985938",
+    "document": "#796557",
+    "image": "#6F7951",
+    "audio": "#8B6488",
+    "video": "#916641",
+    "archive": "#8D664B",
+    "table": "#56755C",
+    "drive": "#716C61",
+    "storage": "#A79072",
+    "storage_track": "#E5DED5"
+  },
   "metrics": {
     "gap_xs": 4,
     "gap_sm": 8,
@@ -35,6 +49,7 @@
     "button_height": 34,
     "compact_height": 30,
     "row_height": 32,
+    "roomy_row_height": 38,
     "icon_size": 16,
     "control_radius": 7,
     "popup_radius": 10,

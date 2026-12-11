@@ -78,10 +78,27 @@ pub struct Metrics {
     pub button_height: u16,
     pub compact_height: u16,
     pub row_height: u16,
+    pub roomy_row_height: u16,
     pub icon_size: u16,
     pub control_radius: u16,
     pub popup_radius: u16,
     pub focus_width: u16,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct IconTones {
+    pub folder: Rgb,
+    pub desktop: Rgb,
+    pub download: Rgb,
+    pub document: Rgb,
+    pub image: Rgb,
+    pub audio: Rgb,
+    pub video: Rgb,
+    pub archive: Rgb,
+    pub table: Rgb,
+    pub drive: Rgb,
+    pub storage: Rgb,
+    pub storage_track: Rgb,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -103,6 +120,7 @@ pub struct Motion {
 #[derive(Clone, Copy, Debug)]
 pub struct Theme {
     pub colors: Palette,
+    pub icons: IconTones,
     pub metrics: Metrics,
     pub typography: Typography,
     pub motion: Motion,

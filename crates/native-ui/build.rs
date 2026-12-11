@@ -17,15 +17,9 @@ fn main() {
     )
     .unwrap();
     out.push_str("pub const LIGHT: Theme = Theme {\ncolors: Palette {\n");
-    for (role, value) in section(&tokens, "light") {
-        let hex = value
-            .as_str()
-            .and_then(|v| v.strip_prefix('#'))
-            .filter(|v| v.len() == 6)
-            .expect("palette values are RGB hex");
-        let color = u32::from_str_radix(hex, 16).expect("valid RGB hex");
-        writeln!(out, "{}: Rgb::from_hex(0x{color:06x}),", field(role)).unwrap();
-    }
+    colors(&mut out, section(&tokens, "light"));
+    out.push_str("},\nicons: IconTones {\n");
+    colors(&mut out, section(&tokens, "icons"));
     out.push_str("},\nmetrics: Metrics {\n");
     numbers(&mut out, section(&tokens, "metrics"));
     out.push_str("},\n typography: Typography {\n");
@@ -41,6 +35,18 @@ fn main() {
     out.push_str("},\n};\n");
     let path = PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo OUT_DIR")).join("design.rs");
     fs::write(path, out).expect("write native. Design Rust tokens");
+}
+
+fn colors(out: &mut String, properties: &Map<String, Value>) {
+    for (role, value) in properties {
+        let hex = value
+            .as_str()
+            .and_then(|v| v.strip_prefix('#'))
+            .filter(|v| v.len() == 6)
+            .expect("palette values are RGB hex");
+        let color = u32::from_str_radix(hex, 16).expect("valid RGB hex");
+        writeln!(out, "{}: Rgb::from_hex(0x{color:06x}),", field(role)).unwrap();
+    }
 }
 
 fn section<'a>(tokens: &'a Value, name: &str) -> &'a Map<String, Value> {

@@ -70,6 +70,22 @@ fn rename_handles_long_paths_without_replacing_another_file() {
     assert_eq!(fs::read(&destination).unwrap(), b"a");
 }
 
+#[cfg(windows)]
+#[test]
+fn disk_usage_reports_safe_capacity_from_the_current_volume() {
+    let temp = tempfile::tempdir().unwrap();
+    let space = native_fs::volume_space(temp.path()).unwrap();
+    assert!(space.total_bytes > 0);
+    assert!(space.available_bytes <= space.total_bytes);
+    assert!((0.0..=1.0).contains(&space.used_fraction()));
+    assert!(
+        native_fs::windows_drives()
+            .unwrap()
+            .iter()
+            .any(|drive| temp.path().starts_with(&drive.root))
+    );
+}
+
 #[test]
 fn copying_keeps_the_existing_target_and_removes_cancelled_temporary_output() {
     let temp = tempfile::tempdir().unwrap();
