@@ -15,7 +15,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
-      - run: cargo +stable test --workspace --all-features --locked
-      - run: cargo +stable fmt --all -- --check
-      - run: cargo +stable clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
+      - run: cargo +1.100.1 test --workspace --all-features --locked
+      - run: cargo +1.100.1 fmt --all -- --check
+      - run: cargo +1.100.1 clippy --workspace --all-targets --all-features --locked -- -D warnings
