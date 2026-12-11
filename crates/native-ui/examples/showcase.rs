@@ -11,8 +11,10 @@ fn main() {
             window_background: WindowBackgroundAppearance::MicaAltBackdrop,
             ..Default::default()
         };
-        cx.open_window(options, |_, cx| cx.new(ShowcaseView::new))
-            .detach();
+        cx.open_window(options, |window, cx| {
+            cx.new(|cx| ShowcaseView::new(window, cx))
+        })
+        .detach();
     });
 }
 

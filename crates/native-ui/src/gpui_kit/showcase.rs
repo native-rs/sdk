@@ -8,15 +8,19 @@ use gpui::{Context, Div, FocusHandle, Window, div, prelude::*, px};
 pub struct ShowcaseView {
     pub scheme: ColorScheme,
     pub compact_rows: bool,
+    root_focus: FocusHandle,
     theme_focus: FocusHandle,
     compact_focus: FocusHandle,
 }
 
 impl ShowcaseView {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let root_focus = cx.focus_handle();
+        window.focus(&root_focus, cx);
         Self {
             scheme: ColorScheme::Dark,
             compact_rows: false,
+            root_focus,
             theme_focus: cx.focus_handle().tab_stop(true),
             compact_focus: cx.focus_handle().tab_stop(true),
         }
@@ -56,6 +60,7 @@ impl Render for ShowcaseView {
 
         theme
             .window_surface()
+            .track_focus(&self.root_focus)
             .on_key_down(|event, window, cx| {
                 if event.keystroke.key == "tab" {
                     if event.keystroke.modifiers.shift {
