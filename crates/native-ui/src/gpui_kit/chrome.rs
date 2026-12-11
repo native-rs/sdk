@@ -1,16 +1,25 @@
 //! Window chrome primitives: root Mica frame, custom Win11 titlebar, sidebar, toolbar, status bar.
 
-use super::{NativeTheme, gpui_rgb};
+use super::{NativeTheme, gpui_rgb, gpui_rgba};
+use crate::{ColorScheme, Theme};
 use gpui::{Div, SharedString, div, prelude::*, px};
 
 impl NativeTheme {
-    /// Clean Native root window container using `canvas` Mica base layer.
+    fn canvas_alpha(&self) -> u8 {
+        let opacity = match self.scheme {
+            ColorScheme::Light => Theme::BACKDROP.light_opacity,
+            ColorScheme::Dark => Theme::BACKDROP.dark_opacity,
+        };
+        (opacity.clamp(0.0, 1.0) * 255.0).round() as u8
+    }
+
+    /// Clean Native root window container using translucent `canvas` tint over Win11 Mica Alt.
     pub fn window_surface(&self) -> Div {
         div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(gpui_rgb(self.tokens.colors.canvas))
+            .bg(gpui_rgba(self.tokens.colors.canvas, self.canvas_alpha()))
             .text_color(gpui_rgb(self.tokens.colors.ink))
             .font_family(self.tokens.typography.family)
             .text_size(px(f32::from(self.tokens.typography.body_size)))
@@ -40,7 +49,7 @@ impl NativeTheme {
             .h(px(f32::from(self.tokens.metrics.toolbar_height)))
             .w_full()
             .px(px(f32::from(self.tokens.metrics.gap_md)))
-            .bg(gpui_rgb(self.tokens.colors.canvas))
+            .bg(gpui_rgba(self.tokens.colors.canvas, self.canvas_alpha()))
             .border_b_1()
             .border_color(gpui_rgb(self.tokens.colors.rule))
             .flex()
@@ -83,7 +92,7 @@ impl NativeTheme {
             .h(px(f32::from(self.tokens.metrics.compact_height)))
             .w_full()
             .px(px(f32::from(self.tokens.metrics.gap_md)))
-            .bg(gpui_rgb(self.tokens.colors.canvas))
+            .bg(gpui_rgba(self.tokens.colors.canvas, self.canvas_alpha()))
             .border_t_1()
             .border_color(gpui_rgb(self.tokens.colors.rule))
             .flex()
