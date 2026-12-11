@@ -2,7 +2,7 @@
 
 use super::{NativeTheme, gpui_rgb};
 use crate::{Button, ColorScheme, Interaction};
-use gpui::{Context, Div, FocusHandle, KeyDownEvent, Window, div, prelude::*, px};
+use gpui::{Context, Div, FocusHandle, Window, div, prelude::*, px};
 
 /// Interactive Clean Native showcase root view with live light/dark switching and keyboard focus.
 pub struct ShowcaseView {
@@ -17,8 +17,8 @@ impl ShowcaseView {
         Self {
             scheme: ColorScheme::Dark,
             compact_rows: false,
-            theme_focus: cx.focus_handle(),
-            compact_focus: cx.focus_handle(),
+            theme_focus: cx.focus_handle().tab_stop(true),
+            compact_focus: cx.focus_handle().tab_stop(true),
         }
     }
 
@@ -44,10 +44,6 @@ impl ShowcaseView {
     }
 }
 
-fn is_activate_key(event: &KeyDownEvent) -> bool {
-    matches!(event.keystroke.key.as_str(), "enter" | "space")
-}
-
 impl Render for ShowcaseView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = NativeTheme::new(self.scheme);
@@ -60,6 +56,15 @@ impl Render for ShowcaseView {
 
         theme
             .window_surface()
+            .on_key_down(|event, window, cx| {
+                if event.keystroke.key == "tab" {
+                    if event.keystroke.modifiers.shift {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
+                    }
+                }
+            })
             .child(
                 theme
                     .titlebar("native. Showcase", Some("Clean Native Win11".into()))
@@ -81,13 +86,7 @@ impl Render for ShowcaseView {
                                     )
                                     .id("theme-toggle")
                                     .track_focus(&self.theme_focus)
-                                    .tab_stop(true)
-                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_scheme(cx)))
-                                    .on_key_down(cx.listener(|this, event, _, cx| {
-                                        if is_activate_key(event) {
-                                            this.toggle_scheme(cx);
-                                        }
-                                    })),
+                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_scheme(cx))),
                             ),
                     ),
             )
@@ -193,17 +192,9 @@ impl Render for ShowcaseView {
                                                     )
                                                     .id("compact-toggle")
                                                     .track_focus(&self.compact_focus)
-                                                    .tab_stop(true)
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         this.toggle_compact(cx);
-                                                    }))
-                                                    .on_key_down(cx.listener(
-                                                        |this, event, _, cx| {
-                                                            if is_activate_key(event) {
-                                                                this.toggle_compact(cx);
-                                                            }
-                                                        },
-                                                    )),
+                                                    })),
                                             ),
                                     ),
                             ),
