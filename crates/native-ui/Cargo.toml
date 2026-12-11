@@ -13,5 +13,12 @@ gpui = ["dep:gpui"]
 [dependencies]
 gpui = { version = "0.3", optional = true }
 
+[target.'cfg(windows)'.dev-dependencies]
+gpui_platform = "0.3"
+
 [build-dependencies]
 serde_json.workspace = true
+
+[[example]]
+name = "showcase"
+required-features = ["gpui"]
