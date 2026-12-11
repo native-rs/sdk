@@ -30,9 +30,18 @@ impl NativeTheme {
 
     /// Clean Native list row for `Path`, `Clip`, `Run`, and sidebar navigation.
     pub fn list_row(&self, state: Interaction) -> Div {
+        self.list_row_with_height(state, self.tokens.metrics.row_height)
+    }
+
+    /// Compact list row (`compact_height` = 28 DIP) for dense sidebar/list views.
+    pub fn list_row_compact(&self, state: Interaction) -> Div {
+        self.list_row_with_height(state, self.tokens.metrics.compact_height)
+    }
+
+    fn list_row_with_height(&self, state: Interaction, height: u16) -> Div {
         let style = self.tokens.row(state);
         let mut el = div()
-            .h(px(f32::from(self.tokens.metrics.row_height)))
+            .h(px(f32::from(height)))
             .px(px(f32::from(self.tokens.metrics.gap_sm)))
             .rounded(px(f32::from(self.tokens.metrics.control_radius)))
             .bg(gpui_rgb(style.fill))
