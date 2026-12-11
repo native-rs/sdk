@@ -1,7 +1,7 @@
-//! Clean Native Windows 11 GPUI component kit backed by `native-ui` v2 tokens.
+//! GPUI building blocks for native. components, styled only from design tokens.
 //!
-//! Enable `features = ["gpui"]` on `native-ui` in desktop apps (`Path`, `Clip`, `Run`, `Ctrl`,
-//! `Shift`, `Flow`, `Srez`, `Hub`) to build cohesive light/dark Mica interfaces with GPUI.
+//! Enable `features = ["gpui"]` on `native-ui`. Every builder returns a plain `Div`, so the
+//! caller adds ids, handlers and children the usual GPUI way.
 
 mod chrome;
 mod controls;
@@ -23,7 +23,7 @@ pub fn gpui_rgba(color: Rgb, alpha: u8) -> Rgba {
     rgba(color.rgba_u32(alpha))
 }
 
-/// Shared Clean Native GPUI theme state registered via `cx.set_global(NativeTheme::new(...))`.
+/// Shared theme state registered via `cx.set_global(NativeTheme::new(...))`.
 #[derive(Clone, Copy, Debug)]
 pub struct NativeTheme {
     pub scheme: ColorScheme,

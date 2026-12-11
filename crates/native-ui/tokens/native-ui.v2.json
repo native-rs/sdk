@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": "2.3.0",
-  "style": "flat-clean-win11-fluent",
+  "revision": "2.4.0",
+  "style": "native-flat",
   "light": {
     "canvas": "#F3F3F3",
     "paper": "#FFFFFF",
@@ -67,20 +67,6 @@
     "popup_light_opacity": 0.98,
     "popup_dark_opacity": 0.98
   },
-  "icons": {
-    "folder": "#F0B93A",
-    "desktop": "#5C5C5C",
-    "download": "#2E8B57",
-    "document": "#6B6B6B",
-    "image": "#B86B35",
-    "audio": "#D96B27",
-    "video": "#8C54A1",
-    "archive": "#B86E2E",
-    "table": "#2E8B57",
-    "drive": "#5C5C5C",
-    "storage": "#C42B1C",
-    "storage_track": "#E5E5E5"
-  },
   "metrics": {
     "gap_xs": 4,
     "gap_sm": 8,
@@ -98,7 +84,10 @@
     "popup_radius": 8,
     "window_radius": 8,
     "hairline_width": 1,
-    "focus_width": 2
+    "focus_width": 2,
+    "indicator_width": 3,
+    "indicator_height": 16,
+    "progress_height": 3
   },
   "type": {
     "family": "Segoe UI Variable",

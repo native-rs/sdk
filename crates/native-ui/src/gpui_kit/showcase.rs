@@ -1,10 +1,10 @@
-//! Built-in Clean Native Windows 11 GPUI showcase view demonstrating every kit primitive.
+//! Showcase view that puts every kit primitive on one screen.
 
 use super::{NativeTheme, gpui_rgb};
-use crate::{Button, ColorScheme, Interaction};
+use crate::{Button, ColorScheme, Icon, Interaction};
 use gpui::{Context, Div, FocusHandle, Window, div, prelude::*, px};
 
-/// Interactive Clean Native showcase root view with live light/dark switching and keyboard focus.
+/// Showcase root view with light/dark switching and keyboard focus.
 pub struct ShowcaseView {
     pub scheme: ColorScheme,
     pub compact_rows: bool,
@@ -72,7 +72,7 @@ impl Render for ShowcaseView {
             })
             .child(
                 theme
-                    .titlebar("native. Showcase", Some("Clean Native Win11".into()))
+                    .titlebar("native.", Some("Набор компонентов".into()))
                     .child(
                         div()
                             .flex()
@@ -102,33 +102,18 @@ impl Render for ShowcaseView {
                     .child(
                         theme
                             .sidebar()
-                            .child(theme.section_header("КОМПОНЕНТЫ"))
-                            .child(
-                                self.row(
-                                    &theme,
-                                    Interaction {
-                                        selected: true,
-                                        ..Default::default()
-                                    },
-                                )
-                                .child("Path")
-                                .child(theme.badge("Файлы")),
-                            )
-                            .child(
-                                self.row(&theme, Interaction::default())
-                                    .child("Clip")
-                                    .child(theme.kbd_chip("Win+V")),
-                            )
-                            .child(
-                                self.row(&theme, Interaction::default())
-                                    .child("Run")
-                                    .child(theme.kbd_chip("Alt+Space")),
-                            )
-                            .child(
-                                self.row(&theme, Interaction::default())
-                                    .child("Srez")
-                                    .child(theme.kbd_chip("PrtSc")),
-                            ),
+                            .child(theme.section_header("Компоненты"))
+                            .child(theme.nav_item(
+                                Interaction {
+                                    selected: true,
+                                    ..Default::default()
+                                },
+                                "Path",
+                            ))
+                            .child(theme.nav_item(Interaction::default(), "Clip"))
+                            .child(theme.nav_item(Interaction::default(), "Run"))
+                            .child(theme.nav_item(Interaction::default(), "Flow"))
+                            .child(theme.nav_item(Interaction::default(), "Srez")),
                     )
                     .child(
                         div()
@@ -149,62 +134,98 @@ impl Render for ShowcaseView {
                             )
                             .child(theme.text_input(
                                 Interaction {
-                                    keyboard_focus: true,
                                     ..Default::default()
                                 },
-                                "Поиск в native-rs...",
+                                "Поиск",
                                 true,
                             ))
                             .child(
-                                theme
-                                    .card()
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.0))
+                                    .child(theme.icon_button(Interaction::default(), Icon::Back))
+                                    .child(theme.icon_button(
+                                        Interaction {
+                                            disabled: true,
+                                            ..Default::default()
+                                        },
+                                        Icon::Forward,
+                                    ))
+                                    .child(theme.icon_button(Interaction::default(), Icon::Up))
+                                    .child(theme.icon_button(Interaction::default(), Icon::Refresh))
                                     .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(8.0))
-                                            .child(theme.button(
-                                                Button::Primary,
-                                                Interaction::default(),
-                                                "Открыть",
-                                            ))
-                                            .child(theme.button(
-                                                Button::Quiet,
-                                                Interaction::default(),
-                                                "Свойства",
-                                            ))
-                                            .child(theme.button(
-                                                Button::Destructive,
-                                                Interaction::default(),
-                                                "Удалить",
-                                            )),
+                                        theme.icon_button(Interaction::default(), Icon::NewFolder),
                                     )
-                                    .child(theme.divider())
+                                    .child(theme.icon_button(Interaction::default(), Icon::More)),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(theme.button(
+                                        Button::Primary,
+                                        Interaction::default(),
+                                        "Открыть",
+                                    ))
+                                    .child(theme.button(
+                                        Button::Quiet,
+                                        Interaction::default(),
+                                        "Свойства",
+                                    ))
+                                    .child(theme.button(
+                                        Button::Destructive,
+                                        Interaction::default(),
+                                        "Удалить",
+                                    )),
+                            )
+                            .child(theme.divider())
+                            .child(
+                                self.row(
+                                    &theme,
+                                    Interaction {
+                                        selected: true,
+                                        ..Default::default()
+                                    },
+                                )
+                                .child("Отчёт.docx")
+                                .child(theme.badge("2")),
+                            )
+                            .child(
+                                self.row(&theme, Interaction::default())
+                                    .child("Снимок экрана.png")
+                                    .child(theme.kbd_chip("F2")),
+                            )
+                            .child(theme.progress(0.62))
+                            .child(theme.settings_row(
+                                "Внешний вид",
+                                "Тема, плотность строк, подложка окна",
+                            ))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child("Компактные строки списка")
                                     .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .justify_between()
-                                            .child("Компактные строки списка")
-                                            .child(
-                                                theme
-                                                    .toggle_switch(
-                                                        self.compact_rows,
-                                                        Interaction {
-                                                            keyboard_focus: compact_focused,
-                                                            ..Default::default()
-                                                        },
-                                                    )
-                                                    .id("compact-toggle")
-                                                    .track_focus(&self.compact_focus)
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.toggle_compact(cx);
-                                                    })),
-                                            ),
+                                        theme
+                                            .toggle_switch(
+                                                self.compact_rows,
+                                                Interaction {
+                                                    keyboard_focus: compact_focused,
+                                                    ..Default::default()
+                                                },
+                                            )
+                                            .id("compact-toggle")
+                                            .track_focus(&self.compact_focus)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.toggle_compact(cx);
+                                            })),
                                     ),
                             ),
                     ),
             )
-            .child(theme.status_bar("4 элемента · Clean Native v2.0.0", "GPUI + Mica Alt"))
+            .child(theme.status_bar("2 элемента", crate::DESIGN_REVISION))
     }
 }

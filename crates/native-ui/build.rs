@@ -52,8 +52,6 @@ fn emit_theme(out: &mut String, const_name: &str, palette_key: &str, tokens: &Va
     writeln!(out, "pub const {const_name}: Theme = Theme {{").unwrap();
     out.push_str("colors: Palette {\n");
     colors(out, section(tokens, palette_key));
-    out.push_str("},\nicons: IconTones {\n");
-    colors(out, section(tokens, "icons"));
     out.push_str("},\nmetrics: Metrics {\n");
     numbers(out, section(tokens, "metrics"));
     out.push_str("},\ntypography: Typography {\n");

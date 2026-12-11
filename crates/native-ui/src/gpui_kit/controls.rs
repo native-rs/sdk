@@ -1,11 +1,11 @@
-//! Interactive Clean Native GPUI controls: buttons, inputs, toggles, badges, shortcut chips.
+//! Controls: buttons, icons, inputs, toggles, badges, shortcut chips, progress.
 
 use super::{NativeTheme, gpui_rgb};
-use crate::{Button, Interaction};
+use crate::{Button, ICON_FONT, Icon, Interaction};
 use gpui::{Div, SharedString, div, prelude::*, px};
 
 impl NativeTheme {
-    /// Clean Native button styled strictly from `native-ui` tokens (including 2px focus ring).
+    /// Button styled from tokens, including the keyboard focus ring.
     pub fn button(&self, role: Button, state: Interaction, label: impl Into<SharedString>) -> Div {
         let style = self.tokens.button(role, state);
         let mut el = div()
@@ -26,9 +26,17 @@ impl NativeTheme {
         el
     }
 
-    /// Square compact icon button for toolbars and overlays (e.g. `Srez` toolbar).
-    pub fn icon_button(&self, state: Interaction, glyph: impl Into<SharedString>) -> Div {
-        let style = self.tokens.button(Button::Quiet, state);
+    /// Single-colour command glyph from the Windows icon font; inherits the text colour.
+    pub fn icon(&self, icon: Icon) -> Div {
+        div()
+            .font_family(ICON_FONT)
+            .text_size(px(f32::from(self.tokens.metrics.icon_size)))
+            .child(SharedString::from(icon.code_point().to_string()))
+    }
+
+    /// Borderless square command-bar button. Give it an id and a tooltip at the call site.
+    pub fn icon_button(&self, state: Interaction, icon: Icon) -> Div {
+        let style = self.tokens.button(Button::Toolbar, state);
         let size = f32::from(self.tokens.metrics.compact_height);
         let mut el = div()
             .w(px(size))
@@ -39,16 +47,14 @@ impl NativeTheme {
             .flex()
             .items_center()
             .justify_center()
-            .child(glyph.into());
+            .child(self.icon(icon));
         if let Some(focus) = style.focus {
             el = el.border_2().border_color(gpui_rgb(focus));
-        } else if let Some(border) = style.border {
-            el = el.border_1().border_color(gpui_rgb(border));
         }
         el
     }
 
-    /// Clean Native text input field container (for search, address bar, `Run` prompt).
+    /// Text field container for search, the address bar and the `Run` prompt.
     pub fn text_input(
         &self,
         state: Interaction,
@@ -78,7 +84,7 @@ impl NativeTheme {
         el
     }
 
-    /// Clean Native Windows 11 pill toggle switch.
+    /// Toggle switch.
     pub fn toggle_switch(&self, checked: bool, state: Interaction) -> Div {
         let track_bg = if checked {
             self.tokens.colors.action
@@ -121,18 +127,33 @@ impl NativeTheme {
         )
     }
 
-    /// Subtle neutral status or count badge.
+    /// Flat neutral count or status label.
     pub fn badge(&self, text: impl Into<SharedString>) -> Div {
         div()
-            .px(px(f32::from(self.tokens.metrics.gap_sm)))
-            .py(px(2.0))
-            .rounded(px(999.0))
-            .bg(gpui_rgb(self.tokens.colors.selected))
-            .border_1()
-            .border_color(gpui_rgb(self.tokens.colors.rule))
+            .px(px(6.0))
+            .py(px(1.0))
+            .rounded(px(4.0))
+            .bg(gpui_rgb(self.tokens.colors.hover))
             .text_size(px(f32::from(self.tokens.typography.caption_size)))
-            .text_color(gpui_rgb(self.tokens.colors.ink))
+            .text_color(gpui_rgb(self.tokens.colors.muted))
             .child(text.into())
+    }
+
+    /// Determinate progress bar; `fraction` is clamped to `0.0..=1.0`.
+    pub fn progress(&self, fraction: f32) -> Div {
+        let height = f32::from(self.tokens.metrics.progress_height);
+        div()
+            .w_full()
+            .h(px(height))
+            .rounded(px(height / 2.0))
+            .bg(gpui_rgb(self.tokens.colors.rule))
+            .child(
+                div()
+                    .h_full()
+                    .w(gpui::relative(fraction.clamp(0.0, 1.0)))
+                    .rounded(px(height / 2.0))
+                    .bg(gpui_rgb(self.tokens.colors.action)),
+            )
     }
 
     /// Keyboard shortcut keycap chip (e.g. `Win+V`, `Ctrl+K`).

@@ -1,7 +1,10 @@
-//! Shared clean native design tokens (light + dark + Mica), control states, and GPUI theme bridge.
+//! native. design tokens (light and dark), control states, icon glyphs and the GPUI kit.
 
 #[cfg(feature = "gpui")]
 pub mod gpui_kit;
+mod icon;
+
+pub use icon::{ICON_FONT, ICON_FONT_FALLBACK, Icon};
 
 /// Inter static faces with Latin and Cyrillic. See the bundled SIL Open Font License.
 #[cfg(feature = "inter")]
@@ -115,22 +118,9 @@ pub struct Metrics {
     pub window_radius: u16,
     pub hairline_width: u16,
     pub focus_width: u16,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct IconTones {
-    pub folder: Rgb,
-    pub desktop: Rgb,
-    pub download: Rgb,
-    pub document: Rgb,
-    pub image: Rgb,
-    pub audio: Rgb,
-    pub video: Rgb,
-    pub archive: Rgb,
-    pub table: Rgb,
-    pub drive: Rgb,
-    pub storage: Rgb,
-    pub storage_track: Rgb,
+    pub indicator_width: u16,
+    pub indicator_height: u16,
+    pub progress_height: u16,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -159,7 +149,6 @@ pub struct Motion {
 #[derive(Clone, Copy, Debug)]
 pub struct Theme {
     pub colors: Palette,
-    pub icons: IconTones,
     pub metrics: Metrics,
     pub typography: Typography,
     pub motion: Motion,
@@ -167,8 +156,12 @@ pub struct Theme {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Button {
+    /// Filled `action` button: the one main step of a dialog or page.
     Primary,
+    /// Bordered secondary button.
     Quiet,
+    /// Borderless command-bar button that blends into `paper` until hovered.
+    Toolbar,
     Destructive,
 }
 
@@ -206,9 +199,13 @@ impl Theme {
         let palette = self.colors;
         if state.disabled || state.busy {
             return ControlStyle {
-                fill: palette.disabled,
+                fill: if role == Button::Toolbar {
+                    palette.paper
+                } else {
+                    palette.disabled
+                },
                 text: palette.disabled_text,
-                border: Some(palette.rule),
+                border: None,
                 focus: None,
             };
         }
@@ -227,7 +224,15 @@ impl Theme {
                 palette.pressed,
                 palette.selected,
                 palette.ink,
-                Some(palette.rule),
+                Some(palette.edge),
+            ),
+            Button::Toolbar => (
+                palette.paper,
+                palette.hover,
+                palette.pressed,
+                palette.selected,
+                palette.ink,
+                None,
             ),
             Button::Destructive => (
                 palette.danger_fill,

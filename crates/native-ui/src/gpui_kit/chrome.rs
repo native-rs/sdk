@@ -1,4 +1,4 @@
-//! Window chrome primitives: root Mica frame, custom Win11 titlebar, sidebar, toolbar, status bar.
+//! Window chrome: root frame, titlebar, sidebar, toolbar, status bar.
 
 use super::{NativeTheme, gpui_rgb, gpui_rgba};
 use crate::{ColorScheme, Theme};
@@ -13,7 +13,7 @@ impl NativeTheme {
         (opacity.clamp(0.0, 1.0) * 255.0).round() as u8
     }
 
-    /// Clean Native root window container using translucent `canvas` tint over Win11 Mica Alt.
+    /// Root window container: translucent `canvas` tint over the system backdrop.
     pub fn window_surface(&self) -> Div {
         div()
             .size_full()
@@ -25,7 +25,7 @@ impl NativeTheme {
             .text_size(px(f32::from(self.tokens.typography.body_size)))
     }
 
-    /// Clean Native Windows 11 titlebar with app title and right-aligned action slot.
+    /// Titlebar with app title and right-aligned action slot.
     pub fn titlebar(&self, title: impl Into<SharedString>, subtitle: Option<SharedString>) -> Div {
         let mut left = div()
             .flex()

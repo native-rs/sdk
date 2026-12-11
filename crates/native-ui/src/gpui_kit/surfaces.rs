@@ -1,24 +1,11 @@
-//! Layered Clean Native surfaces: cards, popups, list rows, and tab items.
+//! Surfaces and rows: popups, list rows, navigation items, tabs, settings rows.
 
 use super::{NativeTheme, gpui_rgb};
-use crate::Interaction;
+use crate::{Icon, Interaction};
 use gpui::{Div, SharedString, div, prelude::*, px};
 
 impl NativeTheme {
-    /// Clean Native content card on `raised` surface with 1px `rule` border.
-    pub fn card(&self) -> Div {
-        div()
-            .p(px(f32::from(self.tokens.metrics.gap_md)))
-            .rounded(px(f32::from(self.tokens.metrics.popup_radius)))
-            .bg(gpui_rgb(self.tokens.colors.raised))
-            .border_1()
-            .border_color(gpui_rgb(self.tokens.colors.rule))
-            .flex()
-            .flex_col()
-            .gap(px(f32::from(self.tokens.metrics.gap_sm)))
-    }
-
-    /// Clean Native raised popup/palette container (for `Run`, `Clip`, `Ctrl`, `Srez` toolbar).
+    /// Raised container for menus, dialogs and popups (`Run`, `Clip`, `Ctrl`, the `Srez` toolbar).
     pub fn popup_surface(&self) -> Div {
         div()
             .p(px(f32::from(self.tokens.metrics.gap_sm)))
@@ -28,7 +15,7 @@ impl NativeTheme {
             .rounded(px(f32::from(self.tokens.metrics.popup_radius)))
     }
 
-    /// Clean Native list row for `Path`, `Clip`, `Run`, and sidebar navigation.
+    /// List row for `Path`, `Clip`, `Run` and `Flow`.
     pub fn list_row(&self, state: Interaction) -> Div {
         self.list_row_with_height(state, self.tokens.metrics.row_height)
     }
@@ -56,19 +43,14 @@ impl NativeTheme {
         el
     }
 
-    /// Clean Native tab pill for multi-tab windows like `Path`.
+    /// Tab for multi-tab windows like `Path`; the active tab differs by surface only.
     pub fn tab_item(&self, label: impl Into<SharedString>, active: bool) -> Div {
-        let bg = if active {
-            self.tokens.colors.raised
+        let (bg, text) = if active {
+            (self.tokens.colors.paper, self.tokens.colors.ink)
         } else {
-            self.tokens.colors.canvas
+            (self.tokens.colors.canvas, self.tokens.colors.muted)
         };
-        let text = if active {
-            self.tokens.colors.ink
-        } else {
-            self.tokens.colors.muted
-        };
-        let mut el = div()
+        div()
             .h(px(f32::from(self.tokens.metrics.compact_height)))
             .px(px(f32::from(self.tokens.metrics.gap_md)))
             .rounded(px(f32::from(self.tokens.metrics.control_radius)))
@@ -77,45 +59,47 @@ impl NativeTheme {
             .text_size(px(f32::from(self.tokens.typography.secondary_size)))
             .flex()
             .items_center()
+            .child(label.into())
+    }
+
+    /// Navigation item. The current item gets the `selected` fill and the `action` indicator.
+    pub fn nav_item(&self, state: Interaction, label: impl Into<SharedString>) -> Div {
+        let colors = self.tokens.colors;
+        let metrics = self.tokens.metrics;
+        let fill = if state.selected {
+            colors.selected
+        } else if state.pressed {
+            colors.pressed
+        } else if state.hovered {
+            colors.hover
+        } else {
+            colors.panel
+        };
+        let indicator = if state.selected { colors.action } else { fill };
+        let mut el = div()
+            .h(px(f32::from(metrics.row_height)))
+            .pr(px(f32::from(metrics.gap_sm)))
+            .rounded(px(f32::from(metrics.control_radius)))
+            .bg(gpui_rgb(fill))
+            .text_color(gpui_rgb(colors.ink))
+            .flex()
+            .items_center()
+            .gap(px(f32::from(metrics.gap_sm)))
+            .child(
+                div()
+                    .w(px(f32::from(metrics.indicator_width)))
+                    .h(px(f32::from(metrics.indicator_height)))
+                    .rounded(px(f32::from(metrics.indicator_width) / 2.0))
+                    .bg(gpui_rgb(indicator)),
+            )
             .child(label.into());
-        if active {
-            el = el
-                .border_1()
-                .border_color(gpui_rgb(self.tokens.colors.rule));
+        if state.keyboard_focus {
+            el = el.border_2().border_color(gpui_rgb(colors.focus));
         }
         el
     }
 
-    /// Flat Windows 11 NavigationView item with 3px vertical accent indicator when active.
-    pub fn nav_item(&self, label: impl Into<SharedString>, active: bool) -> Div {
-        let bg = if active {
-            self.tokens.colors.selected
-        } else {
-            self.tokens.colors.panel
-        };
-        let mut el = div()
-            .h(px(f32::from(self.tokens.metrics.row_height)))
-            .px(px(f32::from(self.tokens.metrics.gap_sm)))
-            .rounded(px(f32::from(self.tokens.metrics.control_radius)))
-            .bg(gpui_rgb(bg))
-            .text_color(gpui_rgb(self.tokens.colors.ink))
-            .text_size(px(f32::from(self.tokens.typography.body_size)))
-            .flex()
-            .items_center()
-            .gap(px(f32::from(self.tokens.metrics.gap_sm)));
-        if active {
-            el = el.child(
-                div()
-                    .w(px(3.0))
-                    .h(px(16.0))
-                    .rounded(px(2.0))
-                    .bg(gpui_rgb(self.tokens.colors.action)),
-            );
-        }
-        el.child(label.into())
-    }
-
-    /// Flat Windows 11 Fluent settings row (`panel` surface, 1px `rule` border, right chevron).
+    /// Settings row: title, description and a chevron, separated from neighbours by surface only.
     pub fn settings_row(
         &self,
         title: impl Into<SharedString>,
@@ -127,8 +111,6 @@ impl NativeTheme {
             .py(px(f32::from(self.tokens.metrics.gap_md)))
             .rounded(px(f32::from(self.tokens.metrics.control_radius)))
             .bg(gpui_rgb(self.tokens.colors.panel))
-            .border_1()
-            .border_color(gpui_rgb(self.tokens.colors.rule))
             .flex()
             .items_center()
             .justify_between()
@@ -137,12 +119,7 @@ impl NativeTheme {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
-                    .child(
-                        div()
-                            .text_size(px(f32::from(self.tokens.typography.body_size)))
-                            .text_color(gpui_rgb(self.tokens.colors.ink))
-                            .child(title.into()),
-                    )
+                    .child(div().child(title.into()))
                     .child(
                         div()
                             .text_size(px(f32::from(self.tokens.typography.secondary_size)))
@@ -151,10 +128,9 @@ impl NativeTheme {
                     ),
             )
             .child(
-                div()
+                self.icon(Icon::ChevronRight)
                     .text_size(px(f32::from(self.tokens.typography.secondary_size)))
-                    .text_color(gpui_rgb(self.tokens.colors.muted))
-                    .child("›"),
+                    .text_color(gpui_rgb(self.tokens.colors.muted)),
             )
     }
 }

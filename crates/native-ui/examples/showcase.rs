@@ -1,4 +1,4 @@
-//! Runnable Clean Native Windows 11 GPUI showcase:
+//! Runnable showcase of the native. GPUI kit:
 //!   cargo run -p native-ui --features gpui --example showcase
 
 #[cfg(target_os = "windows")]
@@ -20,5 +20,5 @@ fn main() {
 
 #[cfg(not(target_os = "windows"))]
 fn main() {
-    eprintln!("native-ui showcase targets Windows 11 GPUI (Direct3D 11 + Mica Alt).");
+    eprintln!("The native-ui showcase runs on Windows 11 only.");
 }

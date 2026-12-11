@@ -19,7 +19,12 @@ fn light_and_dark_actions_meet_wcag_aa_contrast() {
     ];
     for scheme in [ColorScheme::Light, ColorScheme::Dark] {
         let theme = Theme::for_scheme(scheme);
-        for role in [Button::Primary, Button::Quiet, Button::Destructive] {
+        for role in [
+            Button::Primary,
+            Button::Quiet,
+            Button::Toolbar,
+            Button::Destructive,
+        ] {
             for state in states {
                 let style = theme.button(role, state);
                 assert!(
@@ -92,4 +97,34 @@ fn focus_row_and_input_states_work_in_both_themes() {
     }
 
     assert_eq!(Theme::BACKDROP.default, "mica_alt");
+}
+
+#[test]
+fn toolbar_buttons_are_flat_and_icons_are_unique_private_use_glyphs() {
+    use native_ui::Icon;
+    use std::collections::HashSet;
+
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let theme = Theme::for_scheme(scheme);
+        let rest = theme.button(Button::Toolbar, Interaction::default());
+        assert_eq!(rest.fill, theme.colors.paper);
+        assert!(rest.border.is_none());
+        let disabled = theme.button(
+            Button::Toolbar,
+            Interaction {
+                disabled: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(disabled.fill, theme.colors.paper);
+        assert!(theme.colors.selected.contrast(theme.colors.action) >= 3.0);
+    }
+
+    let points: HashSet<char> = Icon::ALL.iter().map(|icon| icon.code_point()).collect();
+    assert_eq!(points.len(), Icon::ALL.len());
+    assert!(
+        points
+            .iter()
+            .all(|point| ('\u{E000}'..='\u{F8FF}').contains(point))
+    );
 }
