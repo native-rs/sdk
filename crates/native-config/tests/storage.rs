@@ -61,7 +61,7 @@ fn future_or_damaged_documents_remain_available_for_recovery() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("settings.json");
     let file = VersionedFile::<Capture>::new(&path);
-    let future = br#"{"app_id":"native.srez","schema_version":2,"revision":7,"settings":{}}"#;
+    let future = br#"{"app_id":"native.srez","schema_version":2,"revision":7,"settings":{},"future":true}"#;
     for (bytes, is_future) in [(future.as_slice(), true), (b"{ damaged".as_slice(), false)] {
         fs::write(&path, bytes).unwrap();
         let result = file.save(&Capture { remember_mode: true }, Some(7));
@@ -70,6 +70,18 @@ fn future_or_damaged_documents_remain_available_for_recovery() {
         } else {
             assert!(matches!(result, Err(Error::InvalidJson(_))));
         }
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn legacy_save_keeps_an_unreadable_document_for_recovery() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("settings.json");
+    let file = JsonFile::new(&path);
+    for bytes in [b"{ damaged".as_slice(), br#"{"remember_mode":12}"#] {
+        fs::write(&path, bytes).unwrap();
+        assert!(matches!(file.save(&Capture { remember_mode: true }), Err(Error::InvalidJson(_))));
         assert_eq!(fs::read(&path).unwrap(), bytes);
     }
 }
