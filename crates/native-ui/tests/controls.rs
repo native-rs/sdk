@@ -2,8 +2,33 @@ use native_ui::{Button, ColorScheme, Interaction, Theme};
 
 #[test]
 fn light_and_dark_actions_meet_wcag_aa_contrast() {
+    let states = [
+        Interaction::default(),
+        Interaction {
+            hovered: true,
+            ..Default::default()
+        },
+        Interaction {
+            pressed: true,
+            ..Default::default()
+        },
+        Interaction {
+            selected: true,
+            ..Default::default()
+        },
+    ];
     for scheme in [ColorScheme::Light, ColorScheme::Dark] {
         let theme = Theme::for_scheme(scheme);
+        for role in [Button::Primary, Button::Quiet, Button::Destructive] {
+            for state in states {
+                let style = theme.button(role, state);
+                assert!(
+                    style.fill.contrast(style.text) >= 4.5,
+                    "{scheme:?} {role:?} {state:?} contrast too low: {:.2}",
+                    style.fill.contrast(style.text)
+                );
+            }
+        }
         let regular = theme.button(Button::Primary, Interaction::default());
         let pressed = theme.button(
             Button::Primary,
@@ -19,14 +44,6 @@ fn light_and_dark_actions_meet_wcag_aa_contrast() {
                 pressed: true,
                 ..Default::default()
             },
-        );
-        assert!(
-            regular.fill.contrast(regular.text) >= 4.5,
-            "{scheme:?} primary contrast too low"
-        );
-        assert!(
-            pressed.fill.contrast(pressed.text) >= 4.5,
-            "{scheme:?} pressed contrast too low"
         );
         assert_ne!(pressed.fill, regular.fill);
         assert_eq!(disabled.fill, theme.colors.disabled);

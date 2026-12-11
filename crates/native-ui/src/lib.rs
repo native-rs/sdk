@@ -212,10 +212,11 @@ impl Theme {
                 focus: None,
             };
         }
-        let (normal, hover, pressed, text, border) = match role {
+        let (normal, hover, pressed, selected, text, border) = match role {
             Button::Primary => (
                 palette.action,
                 palette.action_hover,
+                palette.action_pressed,
                 palette.action_pressed,
                 palette.action_text,
                 None,
@@ -224,12 +225,14 @@ impl Theme {
                 palette.paper,
                 palette.hover,
                 palette.pressed,
+                palette.selected,
                 palette.ink,
                 Some(palette.rule),
             ),
             Button::Destructive => (
                 palette.danger_fill,
                 palette.danger_hover,
+                palette.danger_pressed,
                 palette.danger_pressed,
                 palette.danger,
                 None,
@@ -238,7 +241,7 @@ impl Theme {
         let fill = if state.pressed {
             pressed
         } else if state.selected {
-            palette.selected
+            selected
         } else if state.hovered {
             hover
         } else {
