@@ -85,4 +85,76 @@ impl NativeTheme {
         }
         el
     }
+
+    /// Flat Windows 11 NavigationView item with 3px vertical accent indicator when active.
+    pub fn nav_item(&self, label: impl Into<SharedString>, active: bool) -> Div {
+        let bg = if active {
+            self.tokens.colors.selected
+        } else {
+            self.tokens.colors.panel
+        };
+        let mut el = div()
+            .h(px(f32::from(self.tokens.metrics.row_height)))
+            .px(px(f32::from(self.tokens.metrics.gap_sm)))
+            .rounded(px(f32::from(self.tokens.metrics.control_radius)))
+            .bg(gpui_rgb(bg))
+            .text_color(gpui_rgb(self.tokens.colors.ink))
+            .text_size(px(f32::from(self.tokens.typography.body_size)))
+            .flex()
+            .items_center()
+            .gap(px(f32::from(self.tokens.metrics.gap_sm)));
+        if active {
+            el = el.child(
+                div()
+                    .w(px(3.0))
+                    .h(px(16.0))
+                    .rounded(px(2.0))
+                    .bg(gpui_rgb(self.tokens.colors.action)),
+            );
+        }
+        el.child(label.into())
+    }
+
+    /// Flat Windows 11 Fluent settings row (`panel` surface, 1px `rule` border, right chevron).
+    pub fn settings_row(
+        &self,
+        title: impl Into<SharedString>,
+        subtitle: impl Into<SharedString>,
+    ) -> Div {
+        div()
+            .w_full()
+            .px(px(f32::from(self.tokens.metrics.gap_lg)))
+            .py(px(f32::from(self.tokens.metrics.gap_md)))
+            .rounded(px(f32::from(self.tokens.metrics.control_radius)))
+            .bg(gpui_rgb(self.tokens.colors.panel))
+            .border_1()
+            .border_color(gpui_rgb(self.tokens.colors.rule))
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .text_size(px(f32::from(self.tokens.typography.body_size)))
+                            .text_color(gpui_rgb(self.tokens.colors.ink))
+                            .child(title.into()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(f32::from(self.tokens.typography.secondary_size)))
+                            .text_color(gpui_rgb(self.tokens.colors.muted))
+                            .child(subtitle.into()),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(f32::from(self.tokens.typography.secondary_size)))
+                    .text_color(gpui_rgb(self.tokens.colors.muted))
+                    .child("›"),
+            )
+    }
 }
