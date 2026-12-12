@@ -8,6 +8,8 @@ public static class ShowcaseTest {
     public struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
+    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out Rect r, int size);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 }
@@ -17,7 +19,9 @@ $folder = New-Item -ItemType Directory -Force previews
 function Save-ShowcaseFrame {
     param([IntPtr]$Handle, [string]$Name)
     $rect = New-Object ShowcaseTest+Rect
-    if (![ShowcaseTest]::GetWindowRect($Handle, [ref]$rect)) { throw 'No bounds' }
+    if ([ShowcaseTest]::DwmGetWindowAttribute($Handle, 9, [ref]$rect, 16) -ne 0) {
+        if (![ShowcaseTest]::GetWindowRect($Handle, [ref]$rect)) { throw 'No bounds' }
+    }
     $width = $rect.Right - $rect.Left
     $height = $rect.Bottom - $rect.Top
     $bitmap = New-Object System.Drawing.Bitmap($width, $height)
@@ -39,6 +43,14 @@ function Save-ShowcaseFrame {
         $bitmap.Dispose()
     }
 }
+function Send-ShowcaseKey([byte]$Key) {
+    if ([ShowcaseTest]::GetForegroundWindow() -ne $handle) { throw 'Showcase lost focus' }
+    [ShowcaseTest]::keybd_event($Key, 0, 0, [UIntPtr]::Zero)
+    try { Start-Sleep -Milliseconds 70 } finally {
+        [ShowcaseTest]::keybd_event($Key, 0, 2, [UIntPtr]::Zero)
+    }
+    Start-Sleep -Milliseconds 500
+}
 $process = Start-Process 'target/debug/examples/showcase.exe' -PassThru
 try {
     for ($i = 0; $i -lt 150; $i++) {
@@ -53,9 +65,9 @@ try {
     Start-Sleep -Seconds 2
     $dark = Save-ShowcaseFrame $handle 'dark'
     if ([ShowcaseTest]::GetForegroundWindow() -ne $handle) { throw 'Showcase is not focused' }
-    [Windows.Forms.SendKeys]::SendWait('{TAB}')
-    Start-Sleep -Milliseconds 300
-    [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    Send-ShowcaseKey 9  # Tab
+    $null = Save-ShowcaseFrame $handle 'focus'
+    Send-ShowcaseKey 13 # Enter
     Start-Sleep -Seconds 1
     $light = Save-ShowcaseFrame $handle 'light'
     if ($dark -gt 0.4 -or $light -lt 0.6) { throw "Expected a theme change: $dark to $light" }

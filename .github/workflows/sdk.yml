@@ -24,7 +24,7 @@ jobs:
         timeout-minutes: 5
         shell: powershell
         run: |
-          cargo +1.100.1 build -p native-ui --all-features --locked --example showcase
+          cargo +1.100.1 build --workspace --all-features --locked --example showcase
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/check-showcase.ps1
       - if: always() && runner.os == 'Windows'

@@ -52,8 +52,8 @@ impl Render for ShowcaseView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = NativeTheme::new(self.scheme);
         let toggle_label = match self.scheme {
-            ColorScheme::Light => "Dark",
-            ColorScheme::Dark => "Light",
+            ColorScheme::Light => "Тёмная тема",
+            ColorScheme::Dark => "Светлая тема",
         };
         let theme_focused = self.theme_focus.is_focused(window);
         let compact_focused = self.compact_focus.is_focused(window);
@@ -63,8 +63,19 @@ impl Render for ShowcaseView {
             .track_focus(&self.root_focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 match event.keystroke.key.as_str() {
-                    "tab" if event.keystroke.modifiers.shift => window.focus_prev(cx),
-                    "tab" => window.focus_next(cx),
+                    "tab" => {
+                        let backwards = event.keystroke.modifiers.shift;
+                        let next = if this.theme_focus.is_focused(window)
+                            || (backwards && this.root_focus.is_focused(window))
+                        {
+                            &this.compact_focus
+                        } else {
+                            &this.theme_focus
+                        };
+                        window.focus(next, cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
                     "enter" | "space" if this.theme_focus.is_focused(window) => {
                         this.toggle_scheme(cx)
                     }
@@ -82,7 +93,6 @@ impl Render for ShowcaseView {
                             .flex()
                             .items_center()
                             .gap(px(8.0))
-                            .child(theme.kbd_chip("Ctrl+K"))
                             .child(
                                 theme
                                     .button(

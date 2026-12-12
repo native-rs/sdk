@@ -29,8 +29,20 @@ fn main() {
             }
         })
         .detach();
-        cx.open_window(options, |window, cx| {
+        let opened = cx.open_window(options, |window, cx| {
             cx.new(|cx| ShowcaseView::new(window, cx))
+        });
+        cx.spawn(async move |cx| match opened.await {
+            Ok(handle) => cx.update(|app| {
+                let _ = handle.update(app, |_, window, _| {
+                    window.activate_window();
+                    window.refresh();
+                });
+            }),
+            Err(error) => {
+                eprintln!("Не удалось открыть окно компонентов: {error:#}");
+                cx.update(|app| app.quit());
+            }
         })
         .detach();
     });
