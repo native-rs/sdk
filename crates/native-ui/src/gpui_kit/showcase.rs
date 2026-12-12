@@ -89,24 +89,20 @@ impl Render for ShowcaseView {
                 theme
                     .titlebar("native.", Some("Набор компонентов".into()))
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(
-                                theme
-                                    .button(
-                                        Button::Quiet,
-                                        Interaction {
-                                            keyboard_focus: theme_focused,
-                                            ..Default::default()
-                                        },
-                                        toggle_label,
-                                    )
-                                    .id("theme-toggle")
-                                    .track_focus(&self.theme_focus)
-                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_scheme(cx))),
-                            ),
+                        div().flex().items_center().gap(px(8.0)).child(
+                            theme
+                                .button(
+                                    Button::Quiet,
+                                    Interaction {
+                                        keyboard_focus: theme_focused,
+                                        ..Default::default()
+                                    },
+                                    toggle_label,
+                                )
+                                .id("theme-toggle")
+                                .track_focus(&self.theme_focus)
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_scheme(cx))),
+                        ),
                     ),
             )
             .child(
