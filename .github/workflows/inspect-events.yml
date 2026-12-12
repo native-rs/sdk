@@ -1,0 +1,13 @@
+name: Inspect GPUI input dispatch
+on: push
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read GPUI keyboard and click handlers
+        run: |
+          curl -fsSL --retry 2 https://static.crates.io/crates/gpui/gpui-0.3.0.crate | tar -xz gpui-0.3.0/src/elements/div.rs gpui-0.3.0/src/window.rs
+          grep -n -C 6 -E 'Keyboard|capture_key_down|KeyDownEvent|"enter"|simulate_click|ClickEvent::' gpui-0.3.0/src/elements/div.rs
+          grep -n -C 3 -E '"enter"|ClickEvent::Keyboard' gpui-0.3.0/src/window.rs || true
