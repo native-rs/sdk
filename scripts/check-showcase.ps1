@@ -71,6 +71,9 @@ try {
     Start-Sleep -Seconds 1
     $light = Save-ShowcaseFrame $handle 'light'
     if ($dark -gt 0.4 -or $light -lt 0.6) { throw "Expected a theme change: $dark to $light" }
+    Send-ShowcaseKey 32 # Space
+    $again = Save-ShowcaseFrame $handle 'restored'
+    if ($again -gt 0.4) { throw 'Space did not restore the dark theme' }
     if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000)) { throw 'Close failed' }
 } finally {
     if (!$process.HasExited) { $process.Kill() }

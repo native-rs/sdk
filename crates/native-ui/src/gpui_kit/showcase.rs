@@ -62,27 +62,19 @@ impl Render for ShowcaseView {
             .window_surface()
             .track_focus(&self.root_focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                match event.keystroke.key.as_str() {
-                    "tab" => {
-                        let backwards = event.keystroke.modifiers.shift;
-                        let next = if this.theme_focus.is_focused(window)
-                            || (backwards && this.root_focus.is_focused(window))
-                        {
-                            &this.compact_focus
-                        } else {
-                            &this.theme_focus
-                        };
-                        window.focus(next, cx);
-                        cx.stop_propagation();
-                        cx.notify();
-                    }
-                    "enter" | "space" if this.theme_focus.is_focused(window) => {
-                        this.toggle_scheme(cx)
-                    }
-                    "enter" | "space" if this.compact_focus.is_focused(window) => {
-                        this.toggle_compact(cx)
-                    }
-                    _ => {}
+                // GPUI already synthesizes clicks on Enter and Space release.
+                if event.keystroke.key == "tab" {
+                    let backwards = event.keystroke.modifiers.shift;
+                    let next = if this.theme_focus.is_focused(window)
+                        || (backwards && this.root_focus.is_focused(window))
+                    {
+                        &this.compact_focus
+                    } else {
+                        &this.theme_focus
+                    };
+                    window.focus(next, cx);
+                    cx.stop_propagation();
+                    cx.notify();
                 }
             }))
             .child(
