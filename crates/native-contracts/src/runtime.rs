@@ -65,7 +65,11 @@ pub const COMPONENTS: &[Component] = &[
         name: "Flow",
         exe: "Flow.exe",
         default_dir: "native/Flow",
-        actions: &[],
+        actions: &[
+            "flow.transfer.submit",
+            "flow.transfer.get_status",
+            "flow.transfer.cancel",
+        ],
     },
     Component {
         id: "native.shift",
