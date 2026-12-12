@@ -154,3 +154,39 @@ fn measure_catalog() {
         println!("apps={} p50={}us p95={}us", i + 1, times[99], times[189]);
     }
 }
+
+#[test]
+fn archive_handoff_is_limited_to_supported_containers() {
+    for name in ["Проект.ZIP", "Данные.tar", "папка.TAR.GZ", "a.TgZ"] {
+        let r = request(
+            "native.path",
+            Action::OpenArchive {
+                archive: format!(r"C:\Мои файлы\{name}"),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            Request::decode(&native_contracts::encode_payload(&r).unwrap()).unwrap(),
+            r
+        );
+    }
+    for name in [
+        ".tar",
+        ".tar.gz",
+        "notes.gz",
+        "a.zip.exe",
+        "foo.rar",
+        "foo.tgz:stream",
+        "a.яя",
+    ] {
+        assert!(
+            request(
+                "native.path",
+                Action::OpenArchive {
+                    archive: format!(r"C:\{name}")
+                }
+            )
+            .is_err()
+        );
+    }
+}
