@@ -49,3 +49,5 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 [Bridge](https://github.com/native-rs/bridge) · [Benchmarks](https://github.com/native-rs/benchmarks)
 
 [Весь каталог](https://github.com/native-rs#компоненты)
+
+[Локальный каталог и действия приложений](docs/runtime.md)
