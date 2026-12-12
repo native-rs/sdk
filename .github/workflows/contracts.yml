@@ -1,0 +1,19 @@
+name: Contracts
+on:
+  push:
+    paths:
+      - 'crates/native-contracts/**'
+      - '.github/workflows/contracts.yml'
+      - Cargo.lock
+      - Cargo.toml
+permissions:
+  contents: read
+jobs:
+  wire:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
+      - run: cargo +1.100.1 test -p native-contracts --locked
+      - run: cargo +1.100.1 clippy -p native-contracts --all-targets --locked -- -D warnings
+      - run: cargo +1.100.1 fmt -p native-contracts -- --check
