@@ -159,3 +159,11 @@ fn unavailable_controls_ignore_keyboard_and_pointer_states() {
         }
     }
 }
+
+#[test]
+fn selection_remains_distinct_from_hover() {
+    for theme in [native_ui::Theme::LIGHT, native_ui::Theme::DARK] {
+        assert!(theme.colors.selected.contrast(theme.colors.hover) >= 1.2);
+        assert!(theme.colors.action.contrast(theme.colors.selected) >= 3.0);
+    }
+}
