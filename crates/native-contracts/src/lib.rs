@@ -112,6 +112,8 @@ pub enum Action {
     ClipPause { paused: bool },
     #[serde(rename = "path.folder.open")]
     OpenFolder { folder: String },
+    #[serde(rename = "pack.archive.open")]
+    OpenArchive { archive: String },
     #[serde(rename = "flow.transfer.submit")]
     TransferSubmit {
         operation_id: String,
@@ -194,6 +196,7 @@ impl Request {
                 | "srez.capture.open"
                 | "clip.history.pause"
                 | "path.folder.open"
+                | "pack.archive.open"
                 | "flow.transfer.submit"
                 | "flow.transfer.get_status"
         ) {
@@ -221,6 +224,14 @@ impl Request {
         }
         match &self.action {
             Action::OpenFolder { folder } if !file_path(folder) => Err(Error::Arguments),
+            Action::OpenArchive { archive }
+                if !file_path(archive)
+                    || !archive.rsplit(['/', '\\']).next().is_some_and(|name| {
+                        name.len() > 4 && name.to_ascii_lowercase().ends_with(".zip")
+                    }) =>
+            {
+                Err(Error::Arguments)
+            }
             Action::TransferSubmit {
                 operation_id,
                 sources,
@@ -241,7 +252,8 @@ impl Request {
     }
 }
 
-pub fn encode_frame(request: &Request) -> Result<Vec<u8>, Error> {
+/// JSON only. Use with transports such as Bridge that supply their own length header.
+pub fn encode_payload(request: &Request) -> Result<Vec<u8>, Error> {
     request.validate()?;
     let action = serde_json::to_value(&request.action)?;
     let payload = serde_json::to_vec(&serde_json::json!({
@@ -255,6 +267,12 @@ pub fn encode_frame(request: &Request) -> Result<Vec<u8>, Error> {
     if payload.len() > MAX_FRAME {
         return Err(Error::FrameSize);
     }
+    Ok(payload)
+}
+
+/// A complete stream frame, including the little-endian length exactly once.
+pub fn encode_frame(request: &Request) -> Result<Vec<u8>, Error> {
+    let payload = encode_payload(request)?;
     let mut frame = Vec::with_capacity(4 + payload.len());
     frame.extend((payload.len() as u32).to_le_bytes());
     frame.extend(payload);
@@ -271,6 +289,33 @@ pub fn read_frame(stream: &mut impl Read) -> Result<Request, Error> {
     let mut payload = vec![0; length];
     stream.read_exact(&mut payload)?;
     Request::decode(&payload)
+}
+
+impl<T: Serialize> Response<T> {
+    /// JSON payload for Bridge. Correlation is mandatory even for error responses.
+    pub fn encode_payload(&self) -> Result<Vec<u8>, Error> {
+        if !is_id(&self.request_id) {
+            return Err(Error::RequestId);
+        }
+        let bytes = serde_json::to_vec(self)?;
+        if bytes.len() > MAX_FRAME {
+            return Err(Error::FrameSize);
+        }
+        Ok(bytes)
+    }
+}
+
+impl<T: serde::de::DeserializeOwned> Response<T> {
+    pub fn decode(bytes: &[u8], request: &Request) -> Result<Self, Error> {
+        if bytes.is_empty() || bytes.len() > MAX_FRAME {
+            return Err(Error::FrameSize);
+        }
+        let response: Self = serde_json::from_slice(bytes)?;
+        if !is_id(&response.request_id) || response.request_id != request.request_id {
+            return Err(Error::RequestId);
+        }
+        Ok(response)
+    }
 }
 
 fn is_id(value: &str) -> bool {
