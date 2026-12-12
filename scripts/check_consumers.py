@@ -3,7 +3,7 @@ from argparse import ArgumentParser
 from pathlib import Path
 import sys
 
-APPS = ("bridge", "clip", "hub", "pack", "path", "run", "srez")
+APPS = ("bridge", "clip", "flow", "hub", "pack", "path", "run", "srez")
 
 
 def bindings(repo):
@@ -15,7 +15,7 @@ def bindings(repo):
     else:
         base = vendor
     yield Path("sdk/crates/native-contracts/src"), base / "native-contracts/src"
-    if repo in ("hub", "run"):
+    if repo in ("flow", "hub", "run"):
         yield Path("bridge/src"), vendor / "native-bridge/src"
 
 
