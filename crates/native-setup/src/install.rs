@@ -10,7 +10,7 @@ use std::{
 };
 
 const STAGING: &str = ".native-setup";
-const UNINSTALLER: &str = "Uninstall.exe";
+pub(crate) const UNINSTALLER: &str = "Uninstall.exe";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// What the installer is doing, for the progress line.

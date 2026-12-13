@@ -184,7 +184,13 @@ pub fn close_programs(folder: &Path) -> Vec<PathBuf> {
             }
         {
             let process = Owned(process);
-            if let Some(path) = image(process.0).filter(|p| inside(p, folder)) {
+            // The uninstaller in the folder waits for its temp copy, which is this process.
+            if let Some(path) = image(process.0).filter(|p| {
+                inside(p, folder)
+                    && !p
+                        .file_name()
+                        .is_some_and(|name| name.eq_ignore_ascii_case(crate::install::UNINSTALLER))
+            }) {
                 let _ = unsafe { EnumWindows(Some(close_window), LPARAM(pid as isize)) };
                 running.push((process, path));
             }
