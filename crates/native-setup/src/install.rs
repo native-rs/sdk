@@ -288,14 +288,15 @@ pub fn uninstall(
 ) -> Result<(), String> {
     let exe = folder.join(relative(&manifest.exe).unwrap_or_default());
     progress(Step::Closing);
-    if exe.is_file() {
-        let _ = run(&exe, &manifest.unregister);
-    }
     if win::close_programs(folder, manifest.patient).is_err() {
         return Err(format!(
             "{} ещё не закончил работу. Дождись её окончания и повтори удаление.",
             manifest.name
         ));
+    }
+    // After the wait: a removal that stops there leaves the application registered.
+    if exe.is_file() {
+        let _ = run(&exe, &manifest.unregister);
     }
     progress(Step::Removing);
     if exe.is_file() && replace(&exe, &exe.with_extension("exe.removed")).is_err() {
