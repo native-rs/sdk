@@ -72,3 +72,15 @@ let dark = preferences.theme.dark(system_is_dark);
 
 [Общая оболочка GPUI](adapters/native-desktop) объединяет ввод, тему Core, кнопки, списки и системные значки. Run, Flow, Hub и Clip подключают один исходный модуль. Контракт открытия архивов принимает ZIP, TAR, TAR.GZ, TGZ, 7z и RAR. Создание RAR не поддерживается.
 
+
+## native-setup
+
+Один установщик для всех приложений native.: окно в общей визуальной системе, без страниц мастера. Он ставит приложение для текущего пользователя, при обновлении сам закрывает работающее приложение и запускает его снова, пишет запись в «Установленные приложения» и ярлык в меню «Пуск».
+
+```
+native-setup pack --manifest app.json --payload папка --out App-Setup.exe
+App-Setup.exe [/silent] [/launch] [/dir=папка]
+Uninstall.exe [/silent]
+```
+
+`/silent` ставит без окна и возвращает 0 при успехе: так Hub обновляет приложения. Поля `app.json` описаны в `crates/native-setup/src/lib.rs`.

@@ -1,0 +1,133 @@
+﻿# Packs a sample application with native-setup, then installs, updates and removes it.
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class SetupTest {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+}
+'@
+[void][SetupTest]::SetProcessDPIAware()
+$previews = New-Item -ItemType Directory -Force previews
+$work = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'native-setup-check')
+$tool = Resolve-Path 'target/debug/native-setup.exe'
+$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\native.SetupCheck'
+$target = Join-Path $env:LOCALAPPDATA 'Programs\native\Setup Check'
+$link = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\native.\Проверка установки.lnk'
+
+function New-Setup([string]$Version, [string[]]$Extra) {
+    $payload = Join-Path $work "payload-$Version"
+    New-Item -ItemType Directory -Force (Join-Path $payload 'licenses') | Out-Null
+    Copy-Item 'target/debug/examples/showcase.exe' (Join-Path $payload 'Sample.exe')
+    foreach ($name in $Extra) { Set-Content (Join-Path $payload $name) $Version }
+    $manifest = Join-Path $work "manifest-$Version.json"
+    $json = @{
+        id = 'native.setupcheck'; name = 'Проверка'; version = $Version
+        summary = 'Пример приложения для проверки установщика native.'
+        exe = 'Sample.exe'; dir = 'native\Setup Check'; arp = 'native.SetupCheck'
+        display = 'Проверка установки'
+    } | ConvertTo-Json
+    [IO.File]::WriteAllText($manifest, $json, (New-Object Text.UTF8Encoding $false))
+    $out = Join-Path $work "Check-Setup-$Version.exe"
+    & $tool pack --manifest $manifest --payload $payload --out $out --level 1 | Out-Host
+    Write-Host "Packed $out"
+    if ($LASTEXITCODE) { throw "pack failed: $LASTEXITCODE" }
+    $out
+}
+function Invoke-Wait([string]$File, [string[]]$Arguments) {
+    # -Wait would also wait for the application that the setup starts again.
+    $p = Start-Process $File -ArgumentList $Arguments -PassThru
+    $null = $p.Handle
+    if (!$p.WaitForExit(120000)) { $p.Kill(); throw "$File $Arguments did not finish" }
+    if ($p.ExitCode) { throw "$File $Arguments exited with $($p.ExitCode)" }
+}
+function Save-Window([string]$File, [string]$Name, [string]$Relay) {
+    $process = Start-Process $File -PassThru
+    if ($Relay) {
+        # The uninstaller continues from a copy in the temp folder.
+        for ($i = 0; $i -lt 50; $i++) {
+            $copy = Get-Process $Relay -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($copy) { break }
+            Start-Sleep -Milliseconds 200
+        }
+        if (!$copy) { throw 'The uninstaller did not continue from its copy' }
+        $process = $copy
+    }
+    try {
+        for ($i = 0; $i -lt 150; $i++) {
+            $process.Refresh()
+            if ($process.HasExited) { throw "Early exit: $($process.ExitCode)" }
+            if ($process.MainWindowHandle -ne [IntPtr]::Zero) { break }
+            Start-Sleep -Milliseconds 200
+        }
+        $handle = $process.MainWindowHandle
+        if ($handle -eq [IntPtr]::Zero) { throw 'The setup window did not open' }
+        if ($process.MainWindowTitle -notlike 'native. / *Проверка') { throw "Title: $($process.MainWindowTitle)" }
+        [void][SetupTest]::SetForegroundWindow($handle)
+        Start-Sleep -Seconds 2
+        $rect = New-Object SetupTest+Rect
+        if (![SetupTest]::GetWindowRect($handle, [ref]$rect)) { throw 'No bounds' }
+        $bitmap = New-Object System.Drawing.Bitmap(($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top))
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
+            $bitmap.Save((Join-Path $previews.FullName "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+        } finally { $graphics.Dispose(); $bitmap.Dispose() }
+    } finally {
+        if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
+    }
+}
+
+$first = New-Setup '1.0.0' @('old.txt', 'licenses\a.txt')
+$second = New-Setup '1.1.0' @('licenses\a.txt', 'new.txt')
+
+Save-Window $first 'setup-install'
+if (Test-Path $key) { throw 'Opening the window must not install anything' }
+
+Write-Host 'Installing 1.0.0'
+Invoke-Wait $first @('/silent')
+if ((Get-ItemProperty $key).DisplayVersion -ne '1.0.0') { throw 'Version 1.0.0 is not registered' }
+if ((Get-ItemProperty $key).DisplayName -ne 'Проверка установки') { throw 'Display name lost its Cyrillic text' }
+foreach ($name in 'Sample.exe', 'old.txt', 'licenses\a.txt', 'Uninstall.exe') {
+    if (!(Test-Path (Join-Path $target $name))) { throw "Missing $name" }
+}
+if (!(Test-Path -LiteralPath $link)) { throw 'No Start menu link' }
+Set-Content (Join-Path $target 'user.txt') 'mine'
+
+# Update while the application is running: the setup closes it and starts it again.
+$running = Start-Process (Join-Path $target 'Sample.exe') -PassThru
+Start-Sleep -Seconds 3
+Save-Window $second 'setup-update'
+Write-Host 'Updating to 1.1.0'
+Invoke-Wait $second @('/silent')
+if (!$running.WaitForExit(1000)) { throw 'The running application was not closed' }
+if ((Get-ItemProperty $key).DisplayVersion -ne '1.1.0') { throw 'Version 1.1.0 is not registered' }
+if (Test-Path (Join-Path $target 'old.txt')) { throw 'A file of the earlier version stayed' }
+if ((Get-Content (Join-Path $target 'new.txt')) -ne '1.1.0') { throw 'new.txt is missing' }
+if (Test-Path (Join-Path $target '.native-setup')) { throw 'The staging folder stayed' }
+Start-Sleep -Seconds 2
+$again = Get-Process Sample -ErrorAction SilentlyContinue
+if (!$again) { throw 'The application was not started again after the update' }
+$again | Stop-Process -Force
+Start-Sleep -Seconds 1
+
+Save-Window (Join-Path $target 'Uninstall.exe') 'setup-uninstall' 'native-uninstall-*'
+Start-Sleep -Seconds 1
+if (!(Test-Path $key)) { throw 'Opening the uninstall window must not remove anything' }
+
+Write-Host 'Removing'
+Invoke-Wait (Join-Path $target 'Uninstall.exe') @('/silent')
+if (Test-Path $key) { throw 'The registration stayed after removal' }
+$own = Join-Path $target 'Uninstall.exe'
+for ($i = 0; $i -lt 50 -and (Test-Path $own); $i++) { Start-Sleep -Milliseconds 200 }
+foreach ($name in 'Sample.exe', 'new.txt', 'licenses', 'Uninstall.exe') {
+    if (Test-Path (Join-Path $target $name)) { throw "$name stayed after removal" }
+}
+if ((Get-Content (Join-Path $target 'user.txt')) -ne 'mine') { throw 'A file of the user was deleted' }
+if (Test-Path -LiteralPath $link) { throw 'The Start menu link stayed' }
+Write-Host 'native-setup: install, update while running, and removal work.'

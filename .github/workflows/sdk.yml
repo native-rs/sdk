@@ -27,9 +27,19 @@ jobs:
           cargo +1.100.1 build --workspace --all-features --locked --example showcase
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/check-showcase.ps1
+      - if: runner.os == 'Windows'
+        name: Install, update and remove a sample application with native-setup
+        timeout-minutes: 10
+        shell: powershell
+        run: |
+          cargo +1.100.1 build -p native-setup --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/check-setup.ps1
       - if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: native-ui-showcase
-          path: previews/
+          path: |
+            previews/
+            target/debug/native-setup.exe
           if-no-files-found: warn

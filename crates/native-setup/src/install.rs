@@ -1,0 +1,289 @@
+//! Installs, updates and removes one application for the current user.
+
+use crate::{Manifest, Package, pack_uninstaller, relative, win};
+use std::{
+    io::Write,
+    os::windows::process::CommandExt,
+    path::{Path, PathBuf},
+    process::Command,
+    time::Duration,
+};
+
+const STAGING: &str = ".native-setup";
+pub(crate) const UNINSTALLER: &str = "Uninstall.exe";
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// What the installer is doing, for the progress line.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Step {
+    Copying(f32),
+    Closing,
+    Replacing,
+    Registering,
+    Removing,
+}
+
+fn local(variable: &str) -> PathBuf {
+    PathBuf::from(std::env::var_os(variable).unwrap_or_default())
+}
+
+/// Version registered by an earlier setup of the same application.
+pub fn installed_version(manifest: &Manifest) -> Option<String> {
+    win::reg_get(&manifest.arp, "DisplayVersion")
+}
+
+/// Folder to install into: the one given, the one already used, or the default.
+pub fn folder(manifest: &Manifest, requested: Option<PathBuf>) -> PathBuf {
+    requested
+        .or_else(|| {
+            win::reg_get(&manifest.arp, "InstallLocation")
+                .map(PathBuf::from)
+                .filter(|dir| dir.is_absolute() && dir.join(&manifest.exe).is_file())
+        })
+        .unwrap_or_else(|| {
+            local("LOCALAPPDATA")
+                .join("Programs")
+                .join(relative(&manifest.dir).unwrap_or_default())
+        })
+}
+
+fn link(manifest: &Manifest) -> PathBuf {
+    local("APPDATA")
+        .join(r"Microsoft\Windows\Start Menu\Programs\native.")
+        .join(format!("{}.lnk", manifest.display))
+}
+
+pub fn log(manifest: &Manifest, line: &str) {
+    let dir = local("LOCALAPPDATA").join(r"native\setup");
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join(format!("{}.log", manifest.id)))
+    {
+        let _ = writeln!(file, "{} {}  {line}", manifest.name, manifest.version);
+    }
+}
+
+fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut result = std::fs::rename(from, to);
+    // An antivirus scan or a program that is still exiting holds the file for a moment.
+    for _ in 0..10 {
+        if result.is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        result = std::fs::rename(from, to);
+    }
+    result
+}
+
+/// Files of the earlier version, or the name of another application that owns the folder.
+fn previous_files(folder: &Path, id: &str) -> Result<Vec<String>, String> {
+    match Package::open(&folder.join(UNINSTALLER)) {
+        Ok(Some(package)) if package.manifest.id != id => Err(package.manifest.name),
+        Ok(Some(package)) => Ok(package.manifest.files),
+        _ => Ok(vec![]),
+    }
+}
+
+fn remove_file_and_empty_parents(folder: &Path, name: &str) {
+    let Some(path) = relative(name).map(|p| folder.join(p)) else {
+        return;
+    };
+    let _ = std::fs::remove_file(&path);
+    let mut parent = path.parent();
+    while let Some(dir) = parent.filter(|d| *d != folder && d.starts_with(folder)) {
+        if std::fs::remove_dir(dir).is_err() {
+            break;
+        }
+        parent = dir.parent();
+    }
+}
+
+fn run(program: &Path, arguments: &[String]) -> bool {
+    arguments.is_empty()
+        || Command::new(program)
+            .args(arguments)
+            .current_dir(program.parent().unwrap_or(Path::new(".")))
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .is_ok_and(|s| s.success())
+}
+
+/// Installs or updates. Returns true when the application was running and has been closed.
+pub fn install(
+    package: &mut Package,
+    folder: &Path,
+    mut progress: impl FnMut(Step),
+) -> Result<bool, String> {
+    let manifest = package.manifest.clone();
+    let name = &manifest.name;
+    let disk = |_| format!("Не удалось записать файлы в {}", folder.display());
+    std::fs::create_dir_all(folder).map_err(disk)?;
+    let old = previous_files(folder, &manifest.id)
+        .map_err(|other| format!("В этой папке уже установлен {other}. Выбери другую папку."))?;
+    let staging = folder.join(STAGING);
+    let _ = std::fs::remove_dir_all(&staging);
+    progress(Step::Copying(0.));
+    let files = package
+        .extract(&staging, |share| progress(Step::Copying(share)))
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::InvalidData => {
+                "Файл установки повреждён. Скачай его заново.".into()
+            }
+            _ => disk(e),
+        })?;
+
+    progress(Step::Closing);
+    let was_running = !win::close_programs(folder).is_empty();
+
+    progress(Step::Replacing);
+    // Windows folders ignore case, and a file of the earlier version may now be a folder
+    // or the other way round, so the earlier files go first.
+    let kept = |name: &str| {
+        let name = name.replace('\\', "/").to_lowercase();
+        files.iter().any(|f| f.to_lowercase() == name)
+    };
+    for stale in old.iter().chain(&manifest.obsolete).filter(|f| !kept(f)) {
+        remove_file_and_empty_parents(folder, stale);
+    }
+    for file in &files {
+        let relative = relative(file).ok_or("Файл установки повреждён. Скачай его заново.")?;
+        let target = folder.join(&relative);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(disk)?;
+        }
+        replace(&staging.join(&relative), &target)
+            .map_err(|_| format!("Не удалось заменить {file}. Закрой {name} и повтори."))?;
+    }
+    let _ = std::fs::remove_dir_all(&staging);
+
+    let mut installed = manifest.clone();
+    installed.files = files;
+    let uninstaller = folder.join(UNINSTALLER);
+    let program = package.program().map_err(disk)?;
+    let mut program = program;
+    pack_uninstaller(&mut program, &installed, &uninstaller).map_err(disk)?;
+
+    progress(Step::Registering);
+    let exe = folder.join(relative(&manifest.exe).unwrap_or_default());
+    let arp = &manifest.arp;
+    let size = installed
+        .files
+        .iter()
+        .filter_map(|f| std::fs::metadata(folder.join(relative(f)?)).ok())
+        .map(|m| m.len())
+        .sum::<u64>();
+    let written = win::reg_set(arp, "DisplayName", &manifest.display)
+        && win::reg_set(arp, "DisplayVersion", &manifest.version)
+        && win::reg_set(arp, "Publisher", "native.")
+        && win::reg_set(arp, "DisplayIcon", &exe.to_string_lossy())
+        && win::reg_set(arp, "InstallLocation", &folder.to_string_lossy())
+        && win::reg_set(
+            arp,
+            "UninstallString",
+            &format!("\"{}\"", uninstaller.display()),
+        )
+        && win::reg_set(
+            arp,
+            "QuietUninstallString",
+            &format!("\"{}\" /silent", uninstaller.display()),
+        )
+        && win::reg_set_number(arp, "NoModify", 1)
+        && win::reg_set_number(arp, "NoRepair", 1)
+        && win::reg_set_number(
+            arp,
+            "EstimatedSize",
+            (size / 1024).min(u64::from(u32::MAX)) as u32,
+        );
+    if !written {
+        return Err("Не удалось записать сведения об установке в реестр.".into());
+    }
+    let link = link(&manifest);
+    if let Some(parent) = link.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Err(error) = win::shortcut(&link, &exe) {
+        log(&manifest, &format!("no Start menu link: {error}"));
+    }
+    if !run(&exe, &manifest.register) {
+        return Err(format!(
+            "{name} установлен, но не смог зарегистрироваться в native."
+        ));
+    }
+    Ok(was_running)
+}
+
+/// Removes the application. Settings of the user stay.
+pub fn uninstall(
+    manifest: &Manifest,
+    folder: &Path,
+    mut progress: impl FnMut(Step),
+) -> Result<(), String> {
+    let exe = folder.join(relative(&manifest.exe).unwrap_or_default());
+    progress(Step::Closing);
+    if exe.is_file() {
+        let _ = run(&exe, &manifest.unregister);
+    }
+    win::close_programs(folder);
+    progress(Step::Removing);
+    if exe.is_file() && replace(&exe, &exe.with_extension("exe.removed")).is_err() {
+        return Err(format!("Закрой {} и повтори удаление.", manifest.name));
+    }
+    let _ = std::fs::remove_file(exe.with_extension("exe.removed"));
+    for file in &manifest.files {
+        remove_file_and_empty_parents(folder, file);
+    }
+    let _ = std::fs::remove_dir_all(folder.join(STAGING));
+    let link = link(manifest);
+    let _ = std::fs::remove_file(&link);
+    if let Some(group) = link.parent() {
+        let _ = std::fs::remove_dir(group);
+    }
+    win::reg_delete(&manifest.arp);
+    Ok(())
+}
+
+/// Starts the installed application.
+pub fn launch(manifest: &Manifest, folder: &Path) {
+    let exe = folder.join(relative(&manifest.exe).unwrap_or_default());
+    let _ = Command::new(&exe).current_dir(folder).spawn();
+}
+
+/// The uninstaller works from a copy in the temp folder, because the folder of a running
+/// program cannot be removed. Waits for the copy and returns its exit code.
+pub fn continue_from_copy(own: &Path, folder: &Path, arguments: &[String]) -> i32 {
+    let copy = std::env::temp_dir().join(format!("native-uninstall-{}.exe", std::process::id()));
+    if std::fs::copy(own, &copy).is_err() {
+        return 1;
+    }
+    Command::new(&copy)
+        .args(arguments)
+        .arg(format!("/from={}", folder.display()))
+        .status()
+        .ok()
+        .and_then(|status| status.code())
+        .unwrap_or(1)
+}
+
+/// Deletes the temp copy once both uninstaller processes have exited and, after a removal,
+/// the uninstaller with its folder. The folder stays when it still holds files of the user.
+pub fn clean_up_later(own: &Path, folder: &Path, removed: bool) {
+    let mut script = String::from("/C ping -n 3 127.0.0.1 >nul");
+    if removed {
+        script += &format!(
+            " & del /q \"{}\" & rmdir \"{}\"",
+            folder.join(UNINSTALLER).display(),
+            folder.display()
+        );
+    }
+    if own.starts_with(std::env::temp_dir()) {
+        script += &format!(" & del /q \"{}\"", own.display());
+    }
+    let _ = Command::new("cmd")
+        .raw_arg(script)
+        .current_dir(std::env::temp_dir())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+}
