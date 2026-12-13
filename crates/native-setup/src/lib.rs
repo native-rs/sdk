@@ -101,6 +101,10 @@ pub struct Command {
     /// changed since, such as opening folders in the application, is not made again.
     #[serde(default)]
     pub first: bool,
+    /// Setup goes on when it fails: the application works without it and offers it in its
+    /// own settings.
+    #[serde(default)]
+    pub optional: bool,
 }
 
 /// One registry value. `{app}` in `value` stands for the install folder.
@@ -651,6 +655,7 @@ mod tests {
             run: vec!["--open-folders".into()],
             undo: vec!["--restore-folders".into()],
             first: true,
+            optional: true,
         }];
         assert!(m.validate().is_ok());
         let json = serde_json::to_string(&m).unwrap();

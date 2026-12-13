@@ -286,7 +286,12 @@ pub fn install(
         ));
     }
     for command in manifest.commands.iter().filter(|c| first || !c.first) {
-        if !run(&exe, &command.run) {
+        if run(&exe, &command.run) {
+            continue;
+        }
+        if command.optional {
+            log(&manifest, &format!("{} failed", command.run.join(" ")));
+        } else {
             if first {
                 // The next attempt is a first installation again and repeats these commands.
                 win::reg_delete(arp);
