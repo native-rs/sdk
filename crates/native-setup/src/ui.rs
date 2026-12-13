@@ -375,6 +375,12 @@ pub fn run(mode: Mode, package: Package, folder: PathBuf) {
             cx.new(|cx| {
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
+                // Closing in the middle would leave the application half replaced.
+                let view: WeakEntity<Setup> = cx.entity().downgrade();
+                window.on_window_should_close(cx, move |_, cx| {
+                    view.upgrade()
+                        .is_none_or(|view| !matches!(view.read(cx).stage, Stage::Working(_)))
+                });
                 Setup {
                     mode,
                     manifest,
