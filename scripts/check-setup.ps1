@@ -18,6 +18,8 @@ $work = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'native-
 $tool = Resolve-Path 'target/debug/native-setup.exe'
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\native.SetupCheck'
 $target = Join-Path $env:LOCALAPPDATA 'Programs\native\Setup Check'
+$sendTo = Join-Path $env:APPDATA 'Microsoft\Windows\SendTo\Проверка установки.lnk'
+$menu = 'HKCU:\Software\Classes\Directory\Background\shell\native.SetupCheck'
 $link = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\native.\Проверка установки.lnk'
 
 function New-Setup([string]$Version, [string[]]$Extra) {
@@ -31,7 +33,10 @@ function New-Setup([string]$Version, [string[]]$Extra) {
         summary = 'Пример приложения для проверки установщика native.'
         exe = 'Sample.exe'; dir = 'native\Setup Check'; arp = 'native.SetupCheck'
         display = 'Проверка установки'
-    } | ConvertTo-Json
+        registry = @(@{ key = 'Software\Classes\Directory\Background\shell\native.SetupCheck\command'; value = '"{app}\Sample.exe" "%V"' })
+        keys = @('Software\Classes\Directory\Background\shell\native.SetupCheck')
+        links = @(@{ place = 'send_to'; name = 'Проверка установки'; arguments = '--send-to' })
+    } | ConvertTo-Json -Depth 4
     [IO.File]::WriteAllText($manifest, $json, (New-Object Text.UTF8Encoding $false))
     $out = Join-Path $work "Check-Setup-$Version.exe"
     & $tool pack --manifest $manifest --payload $payload --out $out --level 1 | Out-Host
@@ -97,6 +102,8 @@ foreach ($name in 'Sample.exe', 'old.txt', 'licenses\a.txt', 'Uninstall.exe') {
     if (!(Test-Path (Join-Path $target $name))) { throw "Missing $name" }
 }
 if (!(Test-Path -LiteralPath $link)) { throw 'No Start menu link' }
+if (!(Test-Path -LiteralPath $sendTo)) { throw 'No Send to link' }
+if ((Get-ItemProperty "$menu\command").'(default)' -ne "`"$target\Sample.exe`" `"%V`"") { throw 'The folder menu command is not registered' }
 Set-Content (Join-Path $target 'user.txt') 'mine'
 
 # Update while the application is running: the setup closes it and starts it again.
@@ -130,4 +137,6 @@ foreach ($name in 'Sample.exe', 'new.txt', 'licenses', 'Uninstall.exe') {
 }
 if ((Get-Content (Join-Path $target 'user.txt')) -ne 'mine') { throw 'A file of the user was deleted' }
 if (Test-Path -LiteralPath $link) { throw 'The Start menu link stayed' }
+if (Test-Path -LiteralPath $sendTo) { throw 'The Send to link stayed' }
+if (Test-Path $menu) { throw 'The folder menu command stayed' }
 Write-Host 'native-setup: install, update while running, and removal work.'

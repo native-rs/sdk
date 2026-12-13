@@ -18,8 +18,8 @@ use windows::{
                 TH32CS_SNAPPROCESS,
             },
             Registry::{
-                HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_SZ, RegDeleteTreeW, RegGetValueW,
-                RegSetKeyValueW,
+                HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW,
+                RegDeleteKeyW, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW,
             },
             Threading::{
                 GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32,
@@ -102,13 +102,51 @@ pub fn reg_delete(arp: &str) {
     let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(uninstall_key(arp).as_ptr())) };
 }
 
-/// Creates or replaces a Start menu link to `target`.
-pub fn shortcut(link: &Path, target: &Path) -> windows::core::Result<()> {
+/// Writes a string value of the current user. An empty `name` is the default value of the key.
+pub fn user_set(key: &str, name: &str, value: &str) -> bool {
+    let data = wide(value);
+    // Both strings end in NUL and `data` holds exactly the bytes passed as its size.
+    unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(wide(key).as_ptr()),
+            PCWSTR(wide(name).as_ptr()),
+            REG_SZ.0,
+            Some(data.as_ptr().cast()),
+            (data.len() * 2) as u32,
+        )
+    }
+    .is_ok()
+}
+
+pub fn user_delete_value(key: &str, name: &str) {
+    let _ = unsafe {
+        RegDeleteKeyValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(wide(key).as_ptr()),
+            PCWSTR(wide(name).as_ptr()),
+        )
+    };
+}
+
+/// Removes a key of the current user with everything below it.
+pub fn user_delete_key(key: &str) {
+    unsafe {
+        let _ = RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(wide(key).as_ptr()));
+        let _ = RegDeleteKeyW(HKEY_CURRENT_USER, PCWSTR(wide(key).as_ptr()));
+    }
+}
+
+/// Creates or replaces a link to `target`.
+pub fn shortcut(link: &Path, target: &Path, arguments: &str) -> windows::core::Result<()> {
     unsafe {
         // Already initialised on this thread is fine.
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         shell.SetPath(PCWSTR(wide(target).as_ptr()))?;
+        if !arguments.is_empty() {
+            shell.SetArguments(PCWSTR(wide(arguments).as_ptr()))?;
+        }
         if let Some(folder) = target.parent() {
             shell.SetWorkingDirectory(PCWSTR(wide(folder).as_ptr()))?;
         }

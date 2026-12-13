@@ -58,9 +58,71 @@ pub struct Manifest {
     /// Files of earlier setups to delete from the install folder.
     #[serde(default)]
     pub obsolete: Vec<String>,
+    /// Registry values under `HKEY_CURRENT_USER`, e.g. a command in the folder menu.
+    /// Written on install and deleted on uninstall.
+    #[serde(default)]
+    pub registry: Vec<Value>,
+    /// Registry keys the application owns. Removed with everything below them on uninstall.
+    #[serde(default)]
+    pub keys: Vec<String>,
+    /// Links to the main program besides the one in the Start menu.
+    #[serde(default)]
+    pub links: Vec<Link>,
     /// Installed files. Filled in by the installer for the uninstaller.
     #[serde(default)]
     pub files: Vec<String>,
+}
+
+/// One registry value. `{app}` in `value` stands for the install folder.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Value {
+    /// Key below `HKEY_CURRENT_USER\Software`, written in full: `Software\Classes\...`.
+    pub key: String,
+    /// Value name. Empty for the default value of the key.
+    #[serde(default)]
+    pub name: String,
+    pub value: String,
+}
+
+/// Where a link to the main program is placed.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    /// The "Send to" menu of a file.
+    #[default]
+    SendTo,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Link {
+    pub place: Place,
+    /// File name of the link without `.lnk`.
+    pub name: String,
+    /// Arguments passed to the main program.
+    #[serde(default)]
+    pub arguments: String,
+}
+
+/// A key of the current user that an application may write: below `Software`, never the root of a
+/// shared branch.
+fn registry_key(key: &str) -> bool {
+    let parts: Vec<&str> = key.split('\\').collect();
+    key.len() <= 512
+        && parts.len() >= 3
+        && parts[0].eq_ignore_ascii_case("Software")
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && !p.chars().any(char::is_control))
+}
+
+/// A key removed as a whole belongs to one application: a class or a key of native.
+fn owned_key(key: &str) -> bool {
+    let lower = key.to_ascii_lowercase();
+    registry_key(key)
+        && key.split('\\').count() >= 4
+        && (lower.starts_with("software\\classes\\") || lower.starts_with("software\\native\\"))
 }
 
 impl Manifest {
@@ -75,6 +137,22 @@ impl Manifest {
             && self.summary.len() <= 512
             && relative(&self.exe).is_some()
             && relative(&self.dir).is_some()
+            && self.registry.iter().all(|v| {
+                registry_key(&v.key)
+                    && v.name.len() <= 128
+                    && v.value.len() <= 2048
+                    && !v.name.chars().chain(v.value.chars()).any(char::is_control)
+            })
+            && self.keys.iter().all(|k| owned_key(k))
+            && self.links.iter().all(|l| {
+                plain(&l.name)
+                    && !l
+                        .name
+                        .contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|'])
+                    && !l.name.ends_with([' ', '.'])
+                    && l.arguments.len() <= 512
+                    && !l.arguments.chars().any(char::is_control)
+            })
             && self
                 .obsolete
                 .iter()
@@ -521,6 +599,56 @@ mod tests {
         assert!(m.validate().is_err());
         let mut m = manifest();
         m.arp = "a\\b".into();
+        assert!(m.validate().is_err());
+    }
+
+    #[test]
+    fn registry_and_links_stay_in_the_application_s_own_places() {
+        let value = |key: &str| Value {
+            key: key.into(),
+            name: String::new(),
+            value: "\"{app}\\Run.exe\" \"%V\"".into(),
+        };
+        let mut m = manifest();
+        m.registry = vec![
+            value(r"Software\Classes\Directory\Background\shell\native.Run\command"),
+            value(r"Software\Microsoft\Windows\CurrentVersion\Run"),
+        ];
+        m.keys = vec![r"Software\Classes\Directory\Background\shell\native.Run".into()];
+        m.links = vec![Link {
+            place: Place::SendTo,
+            name: "Run Preview".into(),
+            arguments: "--send-to".into(),
+        }];
+        assert!(m.validate().is_ok());
+        let json = serde_json::to_string(&m).unwrap();
+        assert!(json.contains(r#""place":"send_to""#));
+        assert_eq!(serde_json::from_str::<Manifest>(&json).unwrap(), m);
+
+        for key in [
+            "Software",
+            r"Software\Classes",
+            r"SYSTEM\a\b",
+            r"Software\\a\b",
+        ] {
+            let mut m = manifest();
+            m.registry = vec![value(key)];
+            assert!(m.validate().is_err(), "{key}");
+        }
+        for key in [
+            r"Software\Classes\Directory",
+            r"Software\Microsoft\Windows\CurrentVersion\Run",
+            r"Software\Classes",
+        ] {
+            let mut m = manifest();
+            m.keys = vec![key.into()];
+            assert!(m.validate().is_err(), "{key}");
+        }
+        let mut m = manifest();
+        m.links = vec![Link {
+            name: r"..\Startup\x".into(),
+            ..Default::default()
+        }];
         assert!(m.validate().is_err());
     }
 

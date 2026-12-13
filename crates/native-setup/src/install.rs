@@ -1,6 +1,6 @@
 //! Installs, updates and removes one application for the current user.
 
-use crate::{Manifest, Package, pack_uninstaller, relative, win};
+use crate::{Link, Manifest, Package, Place, pack_uninstaller, relative, win};
 use std::{
     io::Write,
     os::windows::process::CommandExt,
@@ -51,6 +51,13 @@ fn link(manifest: &Manifest) -> PathBuf {
     local("APPDATA")
         .join(r"Microsoft\Windows\Start Menu\Programs\native.")
         .join(format!("{}.lnk", manifest.display))
+}
+
+fn extra_link(link: &Link) -> PathBuf {
+    let place = match link.place {
+        Place::SendTo => local("APPDATA").join(r"Microsoft\Windows\SendTo"),
+    };
+    place.join(format!("{}.lnk", link.name))
 }
 
 pub fn log(manifest: &Manifest, line: &str) {
@@ -204,8 +211,25 @@ pub fn install(
     if let Some(parent) = link.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    if let Err(error) = win::shortcut(&link, &exe) {
+    if let Err(error) = win::shortcut(&link, &exe, "") {
         log(&manifest, &format!("no Start menu link: {error}"));
+    }
+    for extra in &manifest.links {
+        let link = extra_link(extra);
+        if let Some(parent) = link.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Err(error) = win::shortcut(&link, &exe, &extra.arguments) {
+            log(&manifest, &format!("no link {}: {error}", extra.name));
+        }
+    }
+    let app = folder.to_string_lossy();
+    for value in &manifest.registry {
+        if !win::user_set(&value.key, &value.name, &value.value.replace("{app}", &app)) {
+            return Err(format!(
+                "{name} установлен, но не смог записать свои настройки в реестр."
+            ));
+        }
     }
     if !run(&exe, &manifest.register) {
         return Err(format!(
@@ -240,6 +264,15 @@ pub fn uninstall(
     let _ = std::fs::remove_file(&link);
     if let Some(group) = link.parent() {
         let _ = std::fs::remove_dir(group);
+    }
+    for extra in &manifest.links {
+        let _ = std::fs::remove_file(extra_link(extra));
+    }
+    for value in &manifest.registry {
+        win::user_delete_value(&value.key, &value.name);
+    }
+    for key in &manifest.keys {
+        win::user_delete_key(key);
     }
     win::reg_delete(&manifest.arp);
     Ok(())
