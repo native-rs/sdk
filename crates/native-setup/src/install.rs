@@ -143,7 +143,7 @@ pub fn install(
         })?;
 
     progress(Step::Closing);
-    let was_running = match win::close_programs(folder, manifest.patient) {
+    let was_running = match win::close_programs(folder, manifest.patient || earlier.patient) {
         Ok(closed) => !closed.is_empty(),
         Err(_) => {
             let _ = std::fs::remove_dir_all(&staging);
