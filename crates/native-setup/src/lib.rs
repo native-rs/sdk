@@ -60,13 +60,13 @@ pub struct Manifest {
     pub obsolete: Vec<String>,
     /// Registry values under `HKEY_CURRENT_USER`, e.g. a command in the folder menu.
     /// Written on install and deleted on uninstall.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub registry: Vec<Value>,
     /// Registry keys the application owns. Removed with everything below them on uninstall.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keys: Vec<String>,
     /// Links to the main program besides the one in the Start menu.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<Link>,
     /// Installed files. Filled in by the installer for the uninstaller.
     #[serde(default)]
@@ -621,6 +621,12 @@ mod tests {
             arguments: "--send-to".into(),
         }];
         assert!(m.validate().is_ok());
+        // An installer program built before these fields rejects names it does not know.
+        assert!(
+            !serde_json::to_string(&manifest())
+                .unwrap()
+                .contains("registry")
+        );
         let json = serde_json::to_string(&m).unwrap();
         assert!(json.contains(r#""place":"send_to""#));
         assert_eq!(serde_json::from_str::<Manifest>(&json).unwrap(), m);
