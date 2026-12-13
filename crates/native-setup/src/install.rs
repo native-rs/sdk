@@ -78,12 +78,13 @@ fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
     result
 }
 
-fn previous_files(folder: &Path) -> Vec<String> {
-    Package::open(&folder.join(UNINSTALLER))
-        .ok()
-        .flatten()
-        .map(|p| p.manifest.files)
-        .unwrap_or_default()
+/// Files of the earlier version, or the name of another application that owns the folder.
+fn previous_files(folder: &Path, id: &str) -> Result<Vec<String>, String> {
+    match Package::open(&folder.join(UNINSTALLER)) {
+        Ok(Some(package)) if package.manifest.id != id => Err(package.manifest.name),
+        Ok(Some(package)) => Ok(package.manifest.files),
+        _ => Ok(vec![]),
+    }
 }
 
 fn remove_file_and_empty_parents(folder: &Path, name: &str) {
@@ -120,6 +121,8 @@ pub fn install(
     let name = &manifest.name;
     let disk = |_| format!("Не удалось записать файлы в {}", folder.display());
     std::fs::create_dir_all(folder).map_err(disk)?;
+    let old = previous_files(folder, &manifest.id)
+        .map_err(|other| format!("В этой папке уже установлен {other}. Выбери другую папку."))?;
     let staging = folder.join(STAGING);
     let _ = std::fs::remove_dir_all(&staging);
     progress(Step::Copying(0.));
@@ -131,7 +134,6 @@ pub fn install(
             }
             _ => disk(e),
         })?;
-    let old = previous_files(folder);
 
     progress(Step::Closing);
     let was_running = !win::close_programs(folder).is_empty();
