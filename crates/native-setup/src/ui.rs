@@ -63,7 +63,13 @@ impl Setup {
             let mut package = package;
             let result = match (mode, package.as_mut()) {
                 (Mode::Install, Some(package)) => {
-                    install::install(package, &folder, progress).map(|_| ())
+                    // An application that was running is started again, as in a silent update:
+                    // closing this window must not leave a background program stopped.
+                    install::install(package, &folder, progress).map(|was_running| {
+                        if was_running {
+                            install::launch(&manifest, &folder);
+                        }
+                    })
                 }
                 (Mode::Install, None) => Err("Файл установки недоступен.".into()),
                 (Mode::Uninstall, _) => install::uninstall(&manifest, &folder, progress),
