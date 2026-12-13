@@ -1,6 +1,6 @@
 //! Installs, updates and removes one application for the current user.
 
-use crate::{Manifest, Package, pack_uninstaller, relative, win};
+use crate::{Link, Manifest, Package, Place, pack_uninstaller, relative, win};
 use std::{
     io::Write,
     os::windows::process::CommandExt,
@@ -53,6 +53,13 @@ fn link(manifest: &Manifest) -> PathBuf {
         .join(format!("{}.lnk", manifest.display))
 }
 
+fn extra_link(link: &Link) -> PathBuf {
+    let place = match link.place {
+        Place::SendTo => local("APPDATA").join(r"Microsoft\Windows\SendTo"),
+    };
+    place.join(format!("{}.lnk", link.name))
+}
+
 pub fn log(manifest: &Manifest, line: &str) {
     let dir = local("LOCALAPPDATA").join(r"native\setup");
     let _ = std::fs::create_dir_all(&dir);
@@ -78,12 +85,12 @@ fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
     result
 }
 
-/// Files of the earlier version, or the name of another application that owns the folder.
-fn previous_files(folder: &Path, id: &str) -> Result<Vec<String>, String> {
+/// What the earlier version installed, or the name of another application that owns the folder.
+fn previous(folder: &Path, id: &str) -> Result<Manifest, String> {
     match Package::open(&folder.join(UNINSTALLER)) {
         Ok(Some(package)) if package.manifest.id != id => Err(package.manifest.name),
-        Ok(Some(package)) => Ok(package.manifest.files),
-        _ => Ok(vec![]),
+        Ok(Some(package)) => Ok(package.manifest),
+        _ => Ok(Manifest::default()),
     }
 }
 
@@ -121,7 +128,7 @@ pub fn install(
     let name = &manifest.name;
     let disk = |_| format!("Не удалось записать файлы в {}", folder.display());
     std::fs::create_dir_all(folder).map_err(disk)?;
-    let old = previous_files(folder, &manifest.id)
+    let earlier = previous(folder, &manifest.id)
         .map_err(|other| format!("В этой папке уже установлен {other}. Выбери другую папку."))?;
     let staging = folder.join(STAGING);
     let _ = std::fs::remove_dir_all(&staging);
@@ -145,7 +152,12 @@ pub fn install(
         let name = name.replace('\\', "/").to_lowercase();
         files.iter().any(|f| f.to_lowercase() == name)
     };
-    for stale in old.iter().chain(&manifest.obsolete).filter(|f| !kept(f)) {
+    for stale in earlier
+        .files
+        .iter()
+        .chain(&manifest.obsolete)
+        .filter(|f| !kept(f))
+    {
         remove_file_and_empty_parents(folder, stale);
     }
     for file in &files {
@@ -204,8 +216,53 @@ pub fn install(
     if let Some(parent) = link.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    if let Err(error) = win::shortcut(&link, &exe) {
+    if let Err(error) = win::shortcut(&link, &exe, "") {
         log(&manifest, &format!("no Start menu link: {error}"));
+    }
+    // Shell entries of the earlier version that this one renamed or dropped: the new uninstaller
+    // would not know them.
+    for stale in earlier.links.iter().filter(|l| !manifest.links.contains(l)) {
+        let _ = std::fs::remove_file(extra_link(stale));
+    }
+    // The registry ignores case in every script, not only in Latin.
+    let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+    for stale in &earlier.registry {
+        if !manifest
+            .registry
+            .iter()
+            .any(|v| same(&v.key, &stale.key) && same(&v.name, &stale.name))
+        {
+            win::user_delete_value(&stale.key, &stale.name);
+        }
+    }
+    for stale in &earlier.keys {
+        // A key inside one this version still owns stays: the application may keep data there.
+        let kept = |k: &String| {
+            let (k, stale) = (k.to_lowercase(), stale.to_lowercase());
+            stale
+                .strip_prefix(&k)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
+        };
+        if !manifest.keys.iter().any(kept) {
+            win::user_delete_key(stale);
+        }
+    }
+    for extra in &manifest.links {
+        let link = extra_link(extra);
+        if let Some(parent) = link.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Err(error) = win::shortcut(&link, &exe, &extra.arguments) {
+            log(&manifest, &format!("no link {}: {error}", extra.name));
+        }
+    }
+    let app = folder.to_string_lossy();
+    for value in &manifest.registry {
+        if !win::user_set(&value.key, &value.name, &value.value.replace("{app}", &app)) {
+            return Err(format!(
+                "{name} установлен, но не смог записать свои настройки в реестр."
+            ));
+        }
     }
     if !run(&exe, &manifest.register) {
         return Err(format!(
@@ -240,6 +297,15 @@ pub fn uninstall(
     let _ = std::fs::remove_file(&link);
     if let Some(group) = link.parent() {
         let _ = std::fs::remove_dir(group);
+    }
+    for extra in &manifest.links {
+        let _ = std::fs::remove_file(extra_link(extra));
+    }
+    for value in &manifest.registry {
+        win::user_delete_value(&value.key, &value.name);
+    }
+    for key in &manifest.keys {
+        win::user_delete_key(key);
     }
     win::reg_delete(&manifest.arp);
     Ok(())
