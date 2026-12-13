@@ -137,6 +137,15 @@ pub fn install(
     let was_running = !win::close_programs(folder).is_empty();
 
     progress(Step::Replacing);
+    // Windows folders ignore case, and a file of the earlier version may now be a folder
+    // or the other way round, so the earlier files go first.
+    let kept = |name: &str| {
+        let name = name.replace('\\', "/").to_lowercase();
+        files.iter().any(|f| f.to_lowercase() == name)
+    };
+    for stale in old.iter().chain(&manifest.obsolete).filter(|f| !kept(f)) {
+        remove_file_and_empty_parents(folder, stale);
+    }
     for file in &files {
         let relative = relative(file).ok_or("Файл установки повреждён. Скачай его заново.")?;
         let target = folder.join(&relative);
@@ -147,13 +156,6 @@ pub fn install(
             .map_err(|_| format!("Не удалось заменить {file}. Закрой {name} и повтори."))?;
     }
     let _ = std::fs::remove_dir_all(&staging);
-    for stale in old
-        .iter()
-        .chain(&manifest.obsolete)
-        .filter(|f| !files.contains(f))
-    {
-        remove_file_and_empty_parents(folder, stale);
-    }
 
     let mut installed = manifest.clone();
     installed.files = files;
