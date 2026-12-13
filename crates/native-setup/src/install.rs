@@ -160,19 +160,18 @@ pub fn install(
         let name = name.replace('\\', "/").to_lowercase();
         files.iter().any(|f| f.to_lowercase() == name)
     };
-    for stale in earlier
-        .files
-        .iter()
-        .chain(&manifest.obsolete)
-        .filter(|f| !kept(f))
-    {
-        remove_file_and_empty_parents(folder, stale);
-    }
-    let first = installed_version(&manifest).is_none();
     let same_file = |a: &str, b: &str| {
         a.replace('\\', "/").to_lowercase() == b.replace('\\', "/").to_lowercase()
     };
     let user_file = |file: &str| manifest.keep.iter().any(|k| same_file(k, file));
+    for stale in earlier
+        .files
+        .iter()
+        .chain(&manifest.obsolete)
+        .filter(|f| !kept(f) && !user_file(f))
+    {
+        remove_file_and_empty_parents(folder, stale);
+    }
     for file in &files {
         let relative = relative(file).ok_or("Файл установки повреждён. Скачай его заново.")?;
         let target = folder.join(&relative);
