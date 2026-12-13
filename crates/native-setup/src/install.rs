@@ -236,7 +236,14 @@ pub fn install(
         }
     }
     for stale in &earlier.keys {
-        if !manifest.keys.iter().any(|k| same(k, stale)) {
+        // A key inside one this version still owns stays: the application may keep data there.
+        let kept = |k: &String| {
+            let (k, stale) = (k.to_lowercase(), stale.to_lowercase());
+            stale
+                .strip_prefix(&k)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
+        };
+        if !manifest.keys.iter().any(kept) {
             win::user_delete_key(stale);
         }
     }
