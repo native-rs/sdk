@@ -198,10 +198,12 @@ unsafe extern "system" fn close_window(window: HWND, pid: LPARAM) -> BOOL {
 
 /// Closes every program running from `folder`: asks its windows first, then ends the process.
 /// Returns the programs that were running.
-pub fn close_programs(folder: &Path) -> Vec<PathBuf> {
+/// Closes the programs of `folder`. A `patient` application is never ended by force: the path
+/// of the one that stayed open is the error.
+pub fn close_programs(folder: &Path, patient: bool) -> Result<Vec<PathBuf>, PathBuf> {
     let mut closed = vec![];
     let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
-        return closed;
+        return Ok(closed);
     };
     let snapshot = Owned(snapshot);
     let mut entry = PROCESSENTRY32W {
@@ -237,15 +239,20 @@ pub fn close_programs(folder: &Path) -> Vec<PathBuf> {
     }
     for (process, path) in running {
         unsafe {
+            if patient {
+                // It is finishing work that cannot be resumed. Ending it would lose that work.
+                if WaitForSingleObject(process.0, 60_000).0 != 0 {
+                    return Err(path);
+                }
             // A tray program without windows ignores WM_CLOSE, so do not wait long.
-            if WaitForSingleObject(process.0, 4000).0 != 0 {
+            } else if WaitForSingleObject(process.0, 4000).0 != 0 {
                 let _ = TerminateProcess(process.0, 1);
                 WaitForSingleObject(process.0, 3000);
             }
         }
         closed.push(path);
     }
-    closed
+    Ok(closed)
 }
 
 #[cfg(test)]

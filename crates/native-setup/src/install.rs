@@ -143,7 +143,15 @@ pub fn install(
         })?;
 
     progress(Step::Closing);
-    let was_running = !win::close_programs(folder).is_empty();
+    let was_running = match win::close_programs(folder, manifest.patient || earlier.patient) {
+        Ok(closed) => !closed.is_empty(),
+        Err(_) => {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(format!(
+                "{name} ещё не закончил работу. Дождись её окончания и повтори установку."
+            ));
+        }
+    };
 
     progress(Step::Replacing);
     // Windows folders ignore case, and a file of the earlier version may now be a folder
@@ -280,10 +288,16 @@ pub fn uninstall(
 ) -> Result<(), String> {
     let exe = folder.join(relative(&manifest.exe).unwrap_or_default());
     progress(Step::Closing);
+    if win::close_programs(folder, manifest.patient).is_err() {
+        return Err(format!(
+            "{} ещё не закончил работу. Дождись её окончания и повтори удаление.",
+            manifest.name
+        ));
+    }
+    // After the wait: a removal that stops there leaves the application registered.
     if exe.is_file() {
         let _ = run(&exe, &manifest.unregister);
     }
-    win::close_programs(folder);
     progress(Step::Removing);
     if exe.is_file() && replace(&exe, &exe.with_extension("exe.removed")).is_err() {
         return Err(format!("Закрой {} и повтори удаление.", manifest.name));

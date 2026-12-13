@@ -58,6 +58,11 @@ pub struct Manifest {
     /// Files of earlier setups to delete from the install folder.
     #[serde(default)]
     pub obsolete: Vec<String>,
+    /// The application finishes work it must not drop before it closes, such as moving files.
+    /// Setup waits for it and never ends it by force; if it stays open, setup stops with an
+    /// error and changes nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub patient: bool,
     /// Registry values under `HKEY_CURRENT_USER`, e.g. a command in the folder menu.
     /// Written on install and deleted on uninstall.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
