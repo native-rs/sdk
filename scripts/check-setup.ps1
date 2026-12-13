@@ -26,6 +26,7 @@ function New-Setup([string]$Version, [string[]]$Extra) {
     $payload = Join-Path $work "payload-$Version"
     New-Item -ItemType Directory -Force (Join-Path $payload 'licenses') | Out-Null
     Copy-Item 'target/debug/examples/showcase.exe' (Join-Path $payload 'Sample.exe')
+    Set-Content (Join-Path $payload 'settings.txt') $Version
     foreach ($name in $Extra) { Set-Content (Join-Path $payload $name) $Version }
     $manifest = Join-Path $work "manifest-$Version.json"
     $json = @{
@@ -33,6 +34,7 @@ function New-Setup([string]$Version, [string[]]$Extra) {
         summary = 'Пример приложения для проверки установщика native.'
         exe = 'Sample.exe'; dir = 'native\Setup Check'; arp = 'native.SetupCheck'
         display = 'Проверка установки'
+        keep = @('settings.txt'); aumid = 'native.SetupCheck'
         registry = @(@{ key = 'Software\Classes\Directory\Background\shell\native.SetupCheck\command'; value = '"{app}\Sample.exe" "%V"' })
         keys = @('Software\Classes\Directory\Background\shell\native.SetupCheck')
         links = @(@{ place = 'send_to'; name = 'Проверка установки'; arguments = '--send-to' })
@@ -105,6 +107,8 @@ if (!(Test-Path -LiteralPath $link)) { throw 'No Start menu link' }
 if (!(Test-Path -LiteralPath $sendTo)) { throw 'No Send to link' }
 if ((Get-ItemProperty "$menu\command").'(default)' -ne "`"$target\Sample.exe`" `"%V`"") { throw 'The folder menu command is not registered' }
 Set-Content (Join-Path $target 'user.txt') 'mine'
+if ((Get-Content (Join-Path $target 'settings.txt')) -ne '1.0.0') { throw 'The first settings were not installed' }
+Set-Content (Join-Path $target 'settings.txt') 'changed'
 
 # Update while the application is running: the setup closes it and starts it again.
 $running = Start-Process (Join-Path $target 'Sample.exe') -PassThru
@@ -116,6 +120,7 @@ if (!$running.WaitForExit(1000)) { throw 'The running application was not closed
 if ((Get-ItemProperty $key).DisplayVersion -ne '1.1.0') { throw 'Version 1.1.0 is not registered' }
 if (Test-Path (Join-Path $target 'old.txt')) { throw 'A file of the earlier version stayed' }
 if ((Get-Content (Join-Path $target 'new.txt')) -ne '1.1.0') { throw 'new.txt is missing' }
+if ((Get-Content (Join-Path $target 'settings.txt')) -ne 'changed') { throw 'The update replaced the settings of the user' }
 if (Test-Path (Join-Path $target '.native-setup')) { throw 'The staging folder stayed' }
 Start-Sleep -Seconds 2
 $again = Get-Process Sample -ErrorAction SilentlyContinue
@@ -136,6 +141,7 @@ foreach ($name in 'Sample.exe', 'new.txt', 'licenses', 'Uninstall.exe') {
     if (Test-Path (Join-Path $target $name)) { throw "$name stayed after removal" }
 }
 if ((Get-Content (Join-Path $target 'user.txt')) -ne 'mine') { throw 'A file of the user was deleted' }
+if ((Get-Content (Join-Path $target 'settings.txt')) -ne 'changed') { throw 'The settings of the user were deleted' }
 if (Test-Path -LiteralPath $link) { throw 'The Start menu link stayed' }
 if (Test-Path -LiteralPath $sendTo) { throw 'The Send to link stayed' }
 if (Test-Path $menu) { throw 'The folder menu command stayed' }

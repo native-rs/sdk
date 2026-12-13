@@ -8,6 +8,8 @@ use std::{
 use windows::{
     Win32::{
         Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WPARAM},
+        Storage::EnhancedStorage::PKEY_AppUserModel_ID,
+        System::Com::StructuredStorage::PROPVARIANT,
         System::{
             Com::{
                 CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
@@ -27,6 +29,7 @@ use windows::{
                 QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
             },
         },
+        UI::Shell::PropertiesSystem::IPropertyStore,
         UI::{
             Shell::{IShellLinkW, ShellLink},
             WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, PostMessageW, WM_CLOSE},
@@ -138,7 +141,12 @@ pub fn user_delete_key(key: &str) {
 }
 
 /// Creates or replaces a link to `target`.
-pub fn shortcut(link: &Path, target: &Path, arguments: &str) -> windows::core::Result<()> {
+pub fn shortcut(
+    link: &Path,
+    target: &Path,
+    arguments: &str,
+    aumid: &str,
+) -> windows::core::Result<()> {
     unsafe {
         // Already initialised on this thread is fine.
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -149,6 +157,11 @@ pub fn shortcut(link: &Path, target: &Path, arguments: &str) -> windows::core::R
         }
         if let Some(folder) = target.parent() {
             shell.SetWorkingDirectory(PCWSTR(wide(folder).as_ptr()))?;
+        }
+        if !aumid.is_empty() {
+            let properties = shell.cast::<IPropertyStore>()?;
+            properties.SetValue(&PKEY_AppUserModel_ID, &PROPVARIANT::from(aumid))?;
+            properties.Commit()?;
         }
         shell
             .cast::<IPersistFile>()?

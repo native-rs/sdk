@@ -73,9 +73,38 @@ pub struct Manifest {
     /// Links to the main program besides the one in the Start menu.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<Link>,
+    /// Files the user changes, e.g. first settings. Written only where none exists yet and
+    /// left in place by an update and by the uninstaller.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keep: Vec<String>,
+    /// Further calls of the main program after `register`, each with its own undo.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<Command>,
+    /// Application id of the Start menu link, so that a pinned link and the running window
+    /// share one taskbar button.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub aumid: String,
     /// Installed files. Filled in by the installer for the uninstaller.
     #[serde(default)]
     pub files: Vec<String>,
+}
+
+/// One call of the main program during setup.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Command {
+    pub run: Vec<String>,
+    /// Arguments that undo it before the files are removed.
+    #[serde(default)]
+    pub undo: Vec<String>,
+    /// Only when the application is installed for the first time: a choice the user may have
+    /// changed since, such as opening folders in the application, is not made again.
+    #[serde(default)]
+    pub first: bool,
+    /// Setup goes on when it fails: the application works without it and offers it in its
+    /// own settings.
+    #[serde(default)]
+    pub optional: bool,
 }
 
 /// One registry value. `{app}` in `value` stands for the install folder.
@@ -158,10 +187,20 @@ impl Manifest {
                     && l.arguments.len() <= 512
                     && !l.arguments.chars().any(char::is_control)
             })
+            && self.aumid.len() <= 128
+            && !self.aumid.chars().any(|c| c.is_control() || c == ' ')
+            && self.commands.iter().all(|c| {
+                !c.run.is_empty()
+                    && c.run
+                        .iter()
+                        .chain(&c.undo)
+                        .all(|a| a.len() <= 512 && !a.chars().any(char::is_control))
+            })
             && self
                 .obsolete
                 .iter()
                 .chain(&self.files)
+                .chain(&self.keep)
                 .all(|f| relative(f).is_some());
         ok.then_some(())
             .ok_or_else(|| invalid("invalid setup manifest"))
@@ -605,6 +644,30 @@ mod tests {
         let mut m = manifest();
         m.arp = "a\\b".into();
         assert!(m.validate().is_err());
+    }
+
+    #[test]
+    fn commands_and_kept_files_are_checked() {
+        let mut m = manifest();
+        m.keep = vec!["data\\settings.toml".into()];
+        m.aumid = "native.Run".into();
+        m.commands = vec![Command {
+            run: vec!["--open-folders".into()],
+            undo: vec!["--restore-folders".into()],
+            first: true,
+            optional: true,
+        }];
+        assert!(m.validate().is_ok());
+        let json = serde_json::to_string(&m).unwrap();
+        assert_eq!(serde_json::from_str::<Manifest>(&json).unwrap(), m);
+        m.commands[0].run.clear();
+        assert!(m.validate().is_err());
+        let mut m = manifest();
+        m.keep = vec!["..\\settings.toml".into()];
+        assert!(m.validate().is_err());
+        // An earlier setup program refuses fields it does not know, so a plain manifest has none.
+        let plain = serde_json::to_string(&manifest()).unwrap();
+        assert!(!plain.contains("keep") && !plain.contains("commands") && !plain.contains("aumid"));
     }
 
     #[test]
