@@ -40,7 +40,10 @@ function New-Setup([string]$Version, [string[]]$Extra) {
     $out
 }
 function Invoke-Wait([string]$File, [string[]]$Arguments) {
-    $p = Start-Process $File -ArgumentList $Arguments -PassThru -Wait
+    # -Wait would also wait for the application that the setup starts again.
+    $p = Start-Process $File -ArgumentList $Arguments -PassThru
+    $null = $p.Handle
+    if (!$p.WaitForExit(120000)) { $p.Kill(); throw "$File $Arguments did not finish" }
     if ($p.ExitCode) { throw "$File $Arguments exited with $($p.ExitCode)" }
 }
 function Save-Window([string]$File, [string]$Name, [string]$Relay) {
