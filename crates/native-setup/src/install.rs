@@ -85,12 +85,12 @@ fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
     result
 }
 
-/// Files of the earlier version, or the name of another application that owns the folder.
-fn previous_files(folder: &Path, id: &str) -> Result<Vec<String>, String> {
+/// What the earlier version installed, or the name of another application that owns the folder.
+fn previous(folder: &Path, id: &str) -> Result<Manifest, String> {
     match Package::open(&folder.join(UNINSTALLER)) {
         Ok(Some(package)) if package.manifest.id != id => Err(package.manifest.name),
-        Ok(Some(package)) => Ok(package.manifest.files),
-        _ => Ok(vec![]),
+        Ok(Some(package)) => Ok(package.manifest),
+        _ => Ok(Manifest::default()),
     }
 }
 
@@ -128,7 +128,7 @@ pub fn install(
     let name = &manifest.name;
     let disk = |_| format!("Не удалось записать файлы в {}", folder.display());
     std::fs::create_dir_all(folder).map_err(disk)?;
-    let old = previous_files(folder, &manifest.id)
+    let earlier = previous(folder, &manifest.id)
         .map_err(|other| format!("В этой папке уже установлен {other}. Выбери другую папку."))?;
     let staging = folder.join(STAGING);
     let _ = std::fs::remove_dir_all(&staging);
@@ -152,7 +152,12 @@ pub fn install(
         let name = name.replace('\\', "/").to_lowercase();
         files.iter().any(|f| f.to_lowercase() == name)
     };
-    for stale in old.iter().chain(&manifest.obsolete).filter(|f| !kept(f)) {
+    for stale in earlier
+        .files
+        .iter()
+        .chain(&manifest.obsolete)
+        .filter(|f| !kept(f))
+    {
         remove_file_and_empty_parents(folder, stale);
     }
     for file in &files {
@@ -213,6 +218,26 @@ pub fn install(
     }
     if let Err(error) = win::shortcut(&link, &exe, "") {
         log(&manifest, &format!("no Start menu link: {error}"));
+    }
+    // Shell entries of the earlier version that this one renamed or dropped: the new uninstaller
+    // would not know them.
+    for stale in earlier.links.iter().filter(|l| !manifest.links.contains(l)) {
+        let _ = std::fs::remove_file(extra_link(stale));
+    }
+    let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+    for stale in &earlier.registry {
+        if !manifest
+            .registry
+            .iter()
+            .any(|v| same(&v.key, &stale.key) && same(&v.name, &stale.name))
+        {
+            win::user_delete_value(&stale.key, &stale.name);
+        }
+    }
+    for stale in &earlier.keys {
+        if !manifest.keys.iter().any(|k| same(k, stale)) {
+            win::user_delete_key(stale);
+        }
     }
     for extra in &manifest.links {
         let link = extra_link(extra);
