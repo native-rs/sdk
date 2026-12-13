@@ -168,9 +168,17 @@ pub fn install(
     {
         remove_file_and_empty_parents(folder, stale);
     }
+    let first = installed_version(&manifest).is_none();
+    let same_file = |a: &str, b: &str| {
+        a.replace('\\', "/").to_lowercase() == b.replace('\\', "/").to_lowercase()
+    };
+    let user_file = |file: &str| manifest.keep.iter().any(|k| same_file(k, file));
     for file in &files {
         let relative = relative(file).ok_or("Файл установки повреждён. Скачай его заново.")?;
         let target = folder.join(&relative);
+        if user_file(file) && target.exists() {
+            continue;
+        }
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(disk)?;
         }
@@ -180,7 +188,7 @@ pub fn install(
     let _ = std::fs::remove_dir_all(&staging);
 
     let mut installed = manifest.clone();
-    installed.files = files;
+    installed.files = files.into_iter().filter(|f| !user_file(f)).collect();
     let uninstaller = folder.join(UNINSTALLER);
     let program = package.program().map_err(disk)?;
     let mut program = program;
@@ -224,7 +232,7 @@ pub fn install(
     if let Some(parent) = link.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    if let Err(error) = win::shortcut(&link, &exe, "") {
+    if let Err(error) = win::shortcut(&link, &exe, "", &manifest.aumid) {
         log(&manifest, &format!("no Start menu link: {error}"));
     }
     // Shell entries of the earlier version that this one renamed or dropped: the new uninstaller
@@ -260,7 +268,7 @@ pub fn install(
         if let Some(parent) = link.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if let Err(error) = win::shortcut(&link, &exe, &extra.arguments) {
+        if let Err(error) = win::shortcut(&link, &exe, &extra.arguments, "") {
             log(&manifest, &format!("no link {}: {error}", extra.name));
         }
     }
@@ -276,6 +284,13 @@ pub fn install(
         return Err(format!(
             "{name} установлен, но не смог зарегистрироваться в native."
         ));
+    }
+    for command in manifest.commands.iter().filter(|c| first || !c.first) {
+        if !run(&exe, &command.run) {
+            return Err(format!(
+                "{name} установлен, но не смог подключиться к Windows."
+            ));
+        }
     }
     Ok(was_running)
 }
@@ -296,6 +311,9 @@ pub fn uninstall(
     }
     // After the wait: a removal that stops there leaves the application registered.
     if exe.is_file() {
+        for command in manifest.commands.iter().rev() {
+            let _ = run(&exe, &command.undo);
+        }
         let _ = run(&exe, &manifest.unregister);
     }
     progress(Step::Removing);
