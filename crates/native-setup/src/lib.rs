@@ -145,6 +145,13 @@ pub fn pack(program: &Path, folder: &Path, manifest: &Manifest, out: &Path) -> i
     if split(&mut source)?.is_some() {
         return Err(invalid("the installer program already carries a payload"));
     }
+    let mut signature = [0u8; 2];
+    source.seek(SeekFrom::Start(0))?;
+    if source.read_exact(&mut signature).is_err() || &signature != b"MZ" {
+        return Err(invalid(
+            "the installer program is not a Windows program; pass --program",
+        ));
+    }
     source.seek(SeekFrom::Start(0))?;
     io::copy(&mut source, &mut output)?;
     let mut hashed = Hashed {
@@ -455,6 +462,22 @@ mod tests {
         assert!(
             pack(
                 &setup,
+                &tmp.path().join("payload"),
+                &manifest(),
+                &tmp.path().join("x")
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn only_a_windows_program_is_packed() {
+        let (tmp, _) = fixture();
+        let elf = tmp.path().join("elf");
+        std::fs::write(&elf, b"\x7fELF").unwrap();
+        assert!(
+            pack(
+                &elf,
                 &tmp.path().join("payload"),
                 &manifest(),
                 &tmp.path().join("x")
