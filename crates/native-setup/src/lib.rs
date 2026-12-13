@@ -128,7 +128,14 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) -> io::Res
 }
 
 /// Writes `program` followed by the files of `folder` and `manifest` to `out`.
-pub fn pack(program: &Path, folder: &Path, manifest: &Manifest, out: &Path) -> io::Result<()> {
+/// `level` is the zstd compression level, 19 for a release.
+pub fn pack(
+    program: &Path,
+    folder: &Path,
+    manifest: &Manifest,
+    out: &Path,
+    level: i32,
+) -> io::Result<()> {
     manifest.validate()?;
     let mut files = vec![];
     collect(folder, folder, &mut files)?;
@@ -159,7 +166,7 @@ pub fn pack(program: &Path, folder: &Path, manifest: &Manifest, out: &Path) -> i
         hash: Sha256::new(),
         written: 0,
     };
-    let mut encoder = zstd::stream::Encoder::new(&mut hashed, 19)?;
+    let mut encoder = zstd::stream::Encoder::new(&mut hashed, level)?;
     for (name, path) in &files {
         let mut file = File::open(path)?;
         let size = file.metadata()?.len();
@@ -402,6 +409,7 @@ mod tests {
             &payload,
             &manifest(),
             &setup,
+            3,
         )
         .unwrap();
         (tmp, setup)
@@ -464,7 +472,8 @@ mod tests {
                 &setup,
                 &tmp.path().join("payload"),
                 &manifest(),
-                &tmp.path().join("x")
+                &tmp.path().join("x"),
+                3
             )
             .is_err()
         );
@@ -480,7 +489,8 @@ mod tests {
                 &elf,
                 &tmp.path().join("payload"),
                 &manifest(),
-                &tmp.path().join("x")
+                &tmp.path().join("x"),
+                3
             )
             .is_err()
         );
@@ -524,7 +534,8 @@ mod tests {
                 &tmp.path().join("program.exe"),
                 &tmp.path().join("payload"),
                 &m,
-                &tmp.path().join("x")
+                &tmp.path().join("x"),
+                3
             )
             .is_err()
         );

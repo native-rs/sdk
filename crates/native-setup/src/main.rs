@@ -1,7 +1,7 @@
 //! `native-setup`: the installer program and the tool that packs setup files.
 //!
 //! ```text
-//! native-setup pack --manifest app.json --payload folder --out App-Setup.exe [--program native-setup.exe]
+//! native-setup pack --manifest app.json --payload folder --out App-Setup.exe [--program native-setup.exe] [--level 19]
 //! App-Setup.exe [/silent] [/launch] [/dir=folder]
 //! Uninstall.exe [/silent]
 //! ```
@@ -26,7 +26,17 @@ fn pack(arguments: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         Some(program) => program,
         None => std::env::current_exe()?,
     };
-    native_setup::pack(&program, &need("--payload")?, &manifest, &need("--out")?)?;
+    let level = match option(arguments, "--level") {
+        Some(level) => level.to_string_lossy().parse()?,
+        None => 19,
+    };
+    native_setup::pack(
+        &program,
+        &need("--payload")?,
+        &manifest,
+        &need("--out")?,
+        level,
+    )?;
     Ok(())
 }
 

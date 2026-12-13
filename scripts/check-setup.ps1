@@ -34,7 +34,8 @@ function New-Setup([string]$Version, [string[]]$Extra) {
     } | ConvertTo-Json
     [IO.File]::WriteAllText($manifest, $json, (New-Object Text.UTF8Encoding $false))
     $out = Join-Path $work "Check-Setup-$Version.exe"
-    & $tool pack --manifest $manifest --payload $payload --out $out | Out-Host
+    & $tool pack --manifest $manifest --payload $payload --out $out --level 1 | Out-Host
+    Write-Host "Packed $out"
     if ($LASTEXITCODE) { throw "pack failed: $LASTEXITCODE" }
     $out
 }
@@ -85,6 +86,7 @@ $second = New-Setup '1.1.0' @('licenses\a.txt', 'new.txt')
 Save-Window $first 'setup-install'
 if (Test-Path $key) { throw 'Opening the window must not install anything' }
 
+Write-Host 'Installing 1.0.0'
 Invoke-Wait $first @('/silent')
 if ((Get-ItemProperty $key).DisplayVersion -ne '1.0.0') { throw 'Version 1.0.0 is not registered' }
 if ((Get-ItemProperty $key).DisplayName -ne 'Проверка установки') { throw 'Display name lost its Cyrillic text' }
@@ -98,6 +100,7 @@ Set-Content (Join-Path $target 'user.txt') 'mine'
 $running = Start-Process (Join-Path $target 'Sample.exe') -PassThru
 Start-Sleep -Seconds 3
 Save-Window $second 'setup-update'
+Write-Host 'Updating to 1.1.0'
 Invoke-Wait $second @('/silent')
 if (!$running.WaitForExit(1000)) { throw 'The running application was not closed' }
 if ((Get-ItemProperty $key).DisplayVersion -ne '1.1.0') { throw 'Version 1.1.0 is not registered' }
@@ -114,6 +117,7 @@ Save-Window (Join-Path $target 'Uninstall.exe') 'setup-uninstall' 'native-uninst
 Start-Sleep -Seconds 1
 if (!(Test-Path $key)) { throw 'Opening the uninstall window must not remove anything' }
 
+Write-Host 'Removing'
 Invoke-Wait (Join-Path $target 'Uninstall.exe') @('/silent')
 if (Test-Path $key) { throw 'The registration stayed after removal' }
 $own = Join-Path $target 'Uninstall.exe'
