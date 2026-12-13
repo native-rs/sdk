@@ -224,7 +224,8 @@ pub fn install(
     for stale in earlier.links.iter().filter(|l| !manifest.links.contains(l)) {
         let _ = std::fs::remove_file(extra_link(stale));
     }
-    let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+    // The registry ignores case in every script, not only in Latin.
+    let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
     for stale in &earlier.registry {
         if !manifest
             .registry
