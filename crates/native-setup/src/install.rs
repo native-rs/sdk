@@ -236,8 +236,6 @@ pub fn uninstall(
         remove_file_and_empty_parents(folder, file);
     }
     let _ = std::fs::remove_dir_all(folder.join(STAGING));
-    let _ = std::fs::remove_file(folder.join(UNINSTALLER));
-    let _ = std::fs::remove_dir(folder);
     let link = link(manifest);
     let _ = std::fs::remove_file(&link);
     if let Some(group) = link.parent() {
@@ -253,27 +251,39 @@ pub fn launch(manifest: &Manifest, folder: &Path) {
     let _ = Command::new(&exe).current_dir(folder).spawn();
 }
 
-/// An uninstaller cannot delete its own file, so it continues from a copy in the temp folder.
-/// Returns true when the copy has taken over.
-pub fn continue_from_copy(own: &Path, folder: &Path, arguments: &[String]) -> bool {
+/// The uninstaller works from a copy in the temp folder, because the folder of a running
+/// program cannot be removed. Waits for the copy and returns its exit code.
+pub fn continue_from_copy(own: &Path, folder: &Path, arguments: &[String]) -> i32 {
     let copy = std::env::temp_dir().join(format!("native-uninstall-{}.exe", std::process::id()));
-    std::fs::copy(own, &copy).is_ok()
-        && Command::new(&copy)
-            .args(arguments)
-            .arg(format!("/from={}", folder.display()))
-            .spawn()
-            .is_ok()
+    if std::fs::copy(own, &copy).is_err() {
+        return 1;
+    }
+    Command::new(&copy)
+        .args(arguments)
+        .arg(format!("/from={}", folder.display()))
+        .status()
+        .ok()
+        .and_then(|status| status.code())
+        .unwrap_or(1)
 }
 
-/// Deletes the temp copy of the uninstaller after it exits.
-pub fn delete_self_later(own: &Path) {
-    if own.starts_with(std::env::temp_dir()) {
-        let _ = Command::new("cmd")
-            .raw_arg(format!(
-                "/C ping -n 3 127.0.0.1 >nul & del /q \"{}\"",
-                own.display()
-            ))
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
+/// Deletes the temp copy once both uninstaller processes have exited and, after a removal,
+/// the uninstaller with its folder. The folder stays when it still holds files of the user.
+pub fn clean_up_later(own: &Path, folder: &Path, removed: bool) {
+    let mut script = String::from("/C ping -n 3 127.0.0.1 >nul");
+    if removed {
+        script += &format!(
+            " & del /q \"{}\" & rmdir \"{}\"",
+            folder.join(UNINSTALLER).display(),
+            folder.display()
+        );
     }
+    if own.starts_with(std::env::temp_dir()) {
+        script += &format!(" & del /q \"{}\"", own.display());
+    }
+    let _ = Command::new("cmd")
+        .raw_arg(script)
+        .current_dir(std::env::temp_dir())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
 }

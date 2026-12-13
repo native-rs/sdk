@@ -80,11 +80,7 @@ fn setup(arguments: &[String]) -> i32 {
                 let Some(folder) = own.parent().map(PathBuf::from) else {
                     return 2;
                 };
-                return if install::continue_from_copy(&own, &folder, arguments) {
-                    0
-                } else {
-                    1
-                };
+                return install::continue_from_copy(&own, &folder, arguments);
             }
         };
         let code = if silent {
@@ -96,10 +92,11 @@ fn setup(arguments: &[String]) -> i32 {
                 }
             }
         } else {
-            ui::run(ui::Mode::Uninstall, package, folder);
+            ui::run(ui::Mode::Uninstall, package, folder.clone());
             0
         };
-        install::delete_self_later(&own);
+        let removed = install::installed_version(&manifest).is_none();
+        install::clean_up_later(&own, &folder, removed);
         return code;
     }
 

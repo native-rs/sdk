@@ -115,8 +115,9 @@ Start-Sleep -Seconds 1
 if (!(Test-Path $key)) { throw 'Opening the uninstall window must not remove anything' }
 
 Invoke-Wait (Join-Path $target 'Uninstall.exe') @('/silent')
-for ($i = 0; $i -lt 50 -and (Test-Path $key); $i++) { Start-Sleep -Milliseconds 200 }
 if (Test-Path $key) { throw 'The registration stayed after removal' }
+$own = Join-Path $target 'Uninstall.exe'
+for ($i = 0; $i -lt 50 -and (Test-Path $own); $i++) { Start-Sleep -Milliseconds 200 }
 foreach ($name in 'Sample.exe', 'new.txt', 'licenses', 'Uninstall.exe') {
     if (Test-Path (Join-Path $target $name)) { throw "$name stayed after removal" }
 }
