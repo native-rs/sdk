@@ -9,7 +9,13 @@ use native_ui::{
     Button, ColorScheme, Interaction,
     gpui_kit::{NativeTheme, gpui_rgb},
 };
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 /// What the window was opened for.
 #[derive(Clone, Copy, PartialEq)]
@@ -32,6 +38,8 @@ struct Setup {
     previous: Option<String>,
     stage: Stage,
     package: Option<Package>,
+    /// The update has already started the application again.
+    restarted: Arc<AtomicBool>,
     focus: FocusHandle,
     _appearance: Subscription,
 }
@@ -55,6 +63,7 @@ impl Setup {
         let (send, steps) = async_channel::unbounded::<Result<Step, Option<String>>>();
         let (manifest, folder, mode) = (self.manifest.clone(), self.folder.clone(), self.mode);
         let package = self.package.take();
+        let restarted = self.restarted.clone();
         let (give_back, returned) = async_channel::bounded::<Option<Package>>(1);
         std::thread::spawn(move || {
             let progress = |step| {
@@ -63,7 +72,14 @@ impl Setup {
             let mut package = package;
             let result = match (mode, package.as_mut()) {
                 (Mode::Install, Some(package)) => {
-                    install::install(package, &folder, progress).map(|_| ())
+                    // An application that was running is started again, as in a silent update:
+                    // closing this window must not leave a background program stopped.
+                    install::install(package, &folder, progress).map(|was_running| {
+                        if was_running {
+                            install::launch(&manifest, &folder);
+                            restarted.store(true, Ordering::Relaxed);
+                        }
+                    })
                 }
                 (Mode::Install, None) => Err("Файл установки недоступен.".into()),
                 (Mode::Uninstall, _) => install::uninstall(&manifest, &folder, progress),
@@ -101,7 +117,11 @@ impl Setup {
     }
 
     fn finish(&mut self, open: bool, cx: &mut Context<Self>) {
-        if open && self.mode == Mode::Install && matches!(self.stage, Stage::Done) {
+        if open
+            && self.mode == Mode::Install
+            && matches!(self.stage, Stage::Done)
+            && !self.restarted.load(Ordering::Relaxed)
+        {
             install::launch(&self.manifest, &self.folder);
         }
         cx.quit();
@@ -388,6 +408,7 @@ pub fn run(mode: Mode, package: Package, folder: PathBuf) {
                     previous,
                     stage: Stage::Ready,
                     package: Some(package),
+                    restarted: Arc::default(),
                     focus,
                     _appearance: cx.observe_window_appearance(window, |_, _, cx| cx.notify()),
                 }
