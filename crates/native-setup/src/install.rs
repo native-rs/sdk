@@ -193,6 +193,7 @@ pub fn install(
     let mut program = program;
     pack_uninstaller(&mut program, &installed, &uninstaller).map_err(disk)?;
 
+    let first = installed_version(&manifest).is_none();
     progress(Step::Registering);
     let exe = folder.join(relative(&manifest.exe).unwrap_or_default());
     let arp = &manifest.arp;
@@ -286,6 +287,10 @@ pub fn install(
     }
     for command in manifest.commands.iter().filter(|c| first || !c.first) {
         if !run(&exe, &command.run) {
+            if first {
+                // The next attempt is a first installation again and repeats these commands.
+                win::reg_delete(arp);
+            }
             return Err(format!(
                 "{name} установлен, но не смог подключиться к Windows."
             ));
