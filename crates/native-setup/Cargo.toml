@@ -1,0 +1,39 @@
+[package]
+name = "native-setup"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "The native. installer: one window in the native. visual system, silent mode for Hub."
+
+[[bin]]
+name = "native-setup"
+path = "src/main.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+zstd = { version = "0.13", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+async-channel = "2"
+gpui = "0.3"
+gpui_platform = "0.3"
+native-ui = { path = "../native-ui", features = ["gpui"] }
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile.workspace = true
