@@ -401,14 +401,14 @@ pub fn run(mode: Mode, package: Package, folder: PathBuf) {
                     view.upgrade()
                         .is_none_or(|view| !matches!(view.read(cx).stage, Stage::Working(_)))
                 });
-                    package: Some(package),
-                    restarted: Arc::default(),
+                Setup {
                     mode,
                     manifest,
                     folder,
                     previous,
                     stage: Stage::Ready,
                     package: Some(package),
+                    restarted: Arc::default(),
                     focus,
                     _appearance: cx.observe_window_appearance(window, |_, _, cx| cx.notify()),
                 }
