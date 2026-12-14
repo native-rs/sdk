@@ -286,20 +286,24 @@ impl Render for Setup {
                     Mode::Uninstall => "Настройки и данные пользователя останутся на компьютере",
                 };
                 let details = SettingsGroup::new("")
-                    .row(SettingsRow::new("Папка").control(
-                        div()
-                            .max_w(px(300.))
-                            .truncate()
-                            .text_size(dip(ty.secondary_size))
-                            .text_color(gpui_rgb(c.muted))
-                            .child(self.folder.display().to_string()),
-                    ))
-                    .row(SettingsRow::new("Данные").control(
-                        div()
-                            .text_size(dip(ty.secondary_size))
-                            .text_color(gpui_rgb(c.muted))
-                            .child(note),
-                    ));
+                    .row(
+                        SettingsRow::new("Папка").control(
+                            div()
+                                .max_w(px(300.))
+                                .truncate()
+                                .text_size(dip(ty.secondary_size))
+                                .text_color(gpui_rgb(c.muted))
+                                .child(self.folder.display().to_string()),
+                        ),
+                    )
+                    .row(
+                        SettingsRow::new("Данные").control(
+                            div()
+                                .text_size(dip(ty.secondary_size))
+                                .text_color(gpui_rgb(c.muted))
+                                .child(note),
+                        ),
+                    );
                 body = body.child(details);
             }
             Stage::Working(step) => {
@@ -413,9 +417,9 @@ impl Render for Setup {
             .flex()
             .flex_col()
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 match event.keystroke.key.as_str() {
-                    "enter" => match this.stage {
+                    "enter" if this.focus.is_focused(window) => match this.stage {
                         Stage::Done => this.finish(this.mode == Mode::Install, cx),
                         _ => this.start(cx),
                     },

@@ -264,7 +264,7 @@ impl RenderOnce for List {
         } else {
             1
         };
-        if self.selected.len() == 1 {
+        if !self.multiple && self.selected.len() == 1 {
             let ext = self.selected[0].min(len - 1);
             if ext != cursor {
                 cursor = ext;
