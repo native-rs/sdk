@@ -10,12 +10,20 @@ public static class SetupTest {
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadLibraryExW(string file, IntPtr reserved, uint flags);
+    [DllImport("kernel32.dll")] public static extern IntPtr FindResourceW(IntPtr module, IntPtr name, IntPtr type);
+    // The icon group 1 is the one Windows shows for the file and the window.
+    public static bool HasIcon(string file) {
+        IntPtr module = LoadLibraryExW(file, IntPtr.Zero, 2);
+        return module != IntPtr.Zero && FindResourceW(module, (IntPtr)1, (IntPtr)14) != IntPtr.Zero;
+    }
 }
 '@
 [void][SetupTest]::SetProcessDPIAware()
 $previews = New-Item -ItemType Directory -Force previews
 $work = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'native-setup-check')
 $tool = Resolve-Path 'target/debug/native-setup.exe'
+if (![SetupTest]::HasIcon($tool.Path)) { throw 'native-setup.exe carries no icon' }
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\native.SetupCheck'
 $target = Join-Path $env:LOCALAPPDATA 'Programs\native\Setup Check'
 $sendTo = Join-Path $env:APPDATA 'Microsoft\Windows\SendTo\Проверка установки.lnk'
