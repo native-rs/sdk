@@ -105,7 +105,7 @@ function Stop-Example {
     $script:process.Dispose()
 }
 
-$VK = @{ Tab = 9; Enter = 13; Esc = 27; Space = 32; End = 35; Home = 36; Left = 37; Up = 38; Right = 39; Down = 40; F2 = 113; Q = 81 }
+$VK = @{ Tab = 9; Enter = 13; Esc = 27; Space = 32; End = 35; Home = 36; Left = 37; Up = 38; Right = 39; Down = 40; F2 = 113; F3 = 114; Q = 81 }
 
 Start-Example 'browse' 'theme=light'
 try {
@@ -148,6 +148,15 @@ try {
     $null = Save-Frame 'browse-light-settings-narrow'
     Send-Click 28 106
     $null = Save-Frame 'browse-light-narrow'
+    Send-Key $VK.F3
+    $null = Save-Frame 'browse-light-tiles-narrow'
+    [void][Shot]::MoveWindow($handle, $rect.Left, $rect.Top, 1100, 640, $true)
+    Send-Click 500 200
+    Send-Key $VK.Right
+    Send-Key $VK.Down
+    $null = Save-Frame 'browse-light-tiles'
+    Send-Key $VK.F2
+    $null = Save-Frame 'browse-dark-tiles'
 } finally { Stop-Example }
 
 Start-Example 'browse' 'theme=dark;accent=green;density=compact;material=solid'
