@@ -20,15 +20,86 @@
 
 ## Интерфейс
 
-`native-ui` собирает темы `Theme::LIGHT` и `Theme::DARK` из копии токенов [`native-rs/design`](https://github.com/native-rs/design) во время сборки. С feature `gpui` доступен `gpui_kit`: окно, заголовок, боковая панель, панель команд, строка состояния, кнопки, поле, переключатель, пункт навигации, вкладка, строка списка и настроек, индикатор прогресса. Каждый элемент возвращает обычный `Div`, обработчики и идентификаторы добавляет приложение.
+`native-ui` 1.0.0 собран из Design `1.0.0` ([`native-rs/design`](https://github.com/native-rs/design)): токены и значки копируются из него при сборке, версия доступна как `native_ui::DESIGN_RELEASE` и проверяется тестом. GPUI закреплён на `=0.3.0`.
 
-Значки команд берутся из системного шрифта `Segoe Fluent Icons` через `native_ui::Icon`. По спецификации значки файлов, папок и дисков приложение должно запрашивать у Windows Shell. Это обязанность приложения.
+| Что | Версия |
+| --- | --- |
+| Design | `1.0.0` (`tokens/native-ui.v2.json`, поле `release`) |
+| `native-ui` | `1.0.0` |
+| `gpui`, `gpui_platform` | `=0.3.0` |
+| Rust | `1.100.1` |
 
-```sh
-cargo run -p native-ui --features gpui --example showcase
+### Основа без GPUI
+
+Без feature `gpui` crate не зависит от GPUI. Программа со своей отрисовкой (Path, Срез) берёт отсюда всё, что определяет вид:
+
+```rust
+use native_ui::{Control, Fill, Icon, Interaction, Profile};
+
+let profile = Profile::parse(&stored).unwrap_or_default(); // тема, акцент, плотность, материал
+let theme = profile.theme(system_is_dark);                 // цвета, размеры, типографика, движение
+let paint = theme.paint(Control::Row, Interaction { selected: true, ..Default::default() });
+match paint.fill {                                         // заливка, текст, рамка, кольцо фокуса
+    Fill::Clear => {}
+    Fill::Solid(color) => { /* color.r, color.g, color.b */ }
+    Fill::Wash { tint, opacity } => { /* полупрозрачная заливка поверх любой поверхности */ }
+}
+let svg: &[u8] = Icon::Settings.svg();                     // Fluent SVG, красится через currentColor
+let (tint, opacity) = theme.frame();                       // подложка окна с учётом материала
 ```
 
-Пример запускается только на Windows 11. Сборку `gpui_kit` проверяет CI на Windows и Linux, на Windows дополнительно открывается демонстрационное окно. Артефакт `native-ui-showcase` содержит снимки в обеих темах. Tab переводит фокус, Enter включает светлую тему, пробел возвращает тёмную. У элементов с фокусом и `on_click` GPUI сам вызывает обработчик при отпускании Enter и пробела. Повторный вызов из `on_key_down` выполнит действие дважды.
+`Profile::stored()` и `Profile::parse()` дают устойчивую текстовую запись; старое значение из одной строки `system`, `light` или `dark` тоже читается. Значки файлов, папок и дисков программа запрашивает у Windows Shell.
+
+### Готовые компоненты
+
+С feature `gpui` модуль `gpui_kit` даёт каталог Design: `Frame`, `CommandBar`, `Navigation`, `Tabs`, `List`, `Menu`, `SettingsPage`, `TextField`, `Button`, `IconButton`, `Switch`, `Slider`, `Dialog`, `Progress`, `ProgressRow`, `Banner`, `Loading`, `Empty`. `List::tiles(true)` показывает те же элементы сеткой плиток с тем же выбором, меню и клавишами; `Dialog::action` добавляет в диалог дополнительные действия. Программа передаёт данные, подписи и обработчики. Оформление, состояния, фокус, Tab и стрелки, Enter, пробел и Escape обеспечивает SDK. У элементов с `on_click` GPUI сам вызывает обработчик по Enter и пробелу; повторный вызов из `on_key_down` выполнит действие дважды.
+
+`NativeTheme::set_profile(profile, cx)` меняет тему, акцент, плотность и материал во всех окнах во время работы. При `ThemeMode::System` окно само следует за темой Windows.
+
+### Новый компонент
+
+```toml
+[dependencies]
+native-ui = { git = "https://github.com/native-rs/sdk", tag = "native-ui-v1.0.0", features = ["gpui"] }
+gpui = "=0.3.0"
+gpui_platform = "=0.3.0"
+```
+
+Файл [`examples/template.rs`](crates/native-ui/examples/template.rs) — готовый `src/main.rs`: окно с поиском, списком и командой. Два полных примера на том же API:
+
+```sh
+cargo run -p native-ui --features gpui --example template
+cargo run -p native-ui --features gpui --example browse   # поиск, список, меню, настройки
+cargo run -p native-ui --features gpui --example queue    # очередь, прогресс, подтверждение, ошибка
+```
+
+Примеры запускаются на Windows. CI на Windows открывает `browse` и `queue`, управляет ими с клавиатуры и мышью и сохраняет снимки в артефакт `native-ui-examples`. F2 в примерах переключает тему, переменная `NATIVE_PROFILE` задаёт профиль, например `theme=dark;accent=green;density=compact`.
+
+### Своя отрисовка
+
+Таблица, график или холст рисуются программой внутри `custom`, с той же темой и значками:
+
+```rust
+use native_ui::gpui_kit::{custom, gpui_rgb};
+
+custom(|bounds, theme, window, _cx| {
+    window.paint_quad(gpui::fill(bounds, gpui_rgb(theme.colors.paper)));
+    // линии — theme.colors.rule, текст — theme.colors.ink, размеры — theme.metrics
+})
+```
+
+Элемент встаёт в `Frame::content` рядом с готовыми компонентами. Состояния своих строк и ячеек берутся из `theme.paint(Control::Row, interaction)`, чтобы выбор и наведение совпадали со списком SDK.
+
+### Перенос существующего экрана
+
+1. Подключите `native-ui` той же версией, что выше; свою копию SDK и локальные таблицы цветов удалите в конце.
+2. При запуске вызовите `init(profile, cx)` с профилем из общих настроек и откройте окно через `open_window`. Смену темы передавайте в `NativeTheme::set_profile`.
+3. Корень экрана замените на `Frame`: заголовок, поле адреса или поиска, боковая панель, панель команд, содержимое, строка состояния.
+4. Обычные элементы замените готовыми: строки на `List`, меню на `Menu`, настройки на `SettingsPage`, подтверждения на `Dialog`, ожидание, пусто и ошибку на `Loading`, `Empty` и `Banner`. Данные и обработчики остаются в программе.
+5. Специальные части оставьте своими и нарисуйте через `custom` или, без GPUI, через `Theme::paint` и `Icon::svg`.
+6. После переноса в экране не должно остаться своих цветов, размеров и копий контролов. Если обычному элементу их не хватает, это пробел SDK: заведите issue, а не локальную правку.
+
+Что переименовано по сравнению с 0.1: `native_ui::Button` (роль) стал `ButtonKind`, `gpui_kit::Button` — готовая кнопка; `Icon::code_point()` убран, `Icon::glyph()` остался у кнопок окна; модуль `adapters/native-desktop` заменён `gpui_kit` (`InputState`, `TextField`, `List`, `Frame`).
 
 ## Подключение
 
@@ -70,7 +141,7 @@ let dark = preferences.theme.dark(system_is_dark);
 
 ### Окна Windows
 
-[Общая оболочка GPUI](adapters/native-desktop) объединяет ввод, тему Core, кнопки, списки и системные значки. Run, Flow, Hub и Clip подключают один исходный модуль. Контракт открытия архивов принимает ZIP, TAR, TAR.GZ, TGZ, 7z и RAR. Создание RAR не поддерживается.
+Контракт открытия архивов принимает ZIP, TAR, TAR.GZ, TGZ, 7z и RAR. Создание RAR не поддерживается.
 
 
 ## native-setup

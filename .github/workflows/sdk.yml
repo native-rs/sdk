@@ -20,13 +20,13 @@ jobs:
       - run: cargo +1.100.1 fmt --all -- --check
       - run: cargo +1.100.1 clippy --workspace --all-targets --all-features --locked -- -D warnings
       - if: runner.os == 'Windows'
-        name: Open GPUI showcase and switch themes with the keyboard
+        name: Open both native-ui examples and drive them with the keyboard and the pointer
         timeout-minutes: 5
         shell: powershell
         run: |
-          cargo +1.100.1 build --workspace --all-features --locked --example showcase
+          cargo +1.100.1 build -p native-ui --features gpui --locked --examples
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./scripts/check-showcase.ps1
+          ./scripts/check-examples.ps1
       - if: runner.os == 'Windows'
         name: Install, update and remove a sample application with native-setup
         timeout-minutes: 10
@@ -35,10 +35,15 @@ jobs:
           cargo +1.100.1 build -p native-setup --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/check-setup.ps1
+      - if: runner.os == 'Windows'
+        name: Build a new component from README in an empty project against this revision
+        timeout-minutes: 20
+        shell: powershell
+        run: ./scripts/check-clean.ps1 -Revision ${{ github.event.pull_request.head.sha || github.sha }}
       - if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: native-ui-showcase
+          name: native-ui-examples
           path: |
             previews/
             target/debug/native-setup.exe
