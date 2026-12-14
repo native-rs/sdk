@@ -83,8 +83,22 @@ impl RenderOnce for SettingsRow {
             .border_b_1()
             .border_color(gpui_rgb(c.rule))
             .children(self.icon.map(|icon| icon_in(icon, c.muted, cx)))
-            .child(text.children(below.map(|control| div().flex().child(control))))
-            .children(inline.map(|control| div().flex_none().max_w_1_2().child(control)))
+            .child(
+                // A control too wide to sit beside the text goes under it, whatever panels
+                // the program has put around the page.
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(dip(m.gap_md))
+                    .child(
+                        text.min_w(dip(m.settings_stack_below / 2))
+                            .children(below.map(|control| div().flex().child(control))),
+                    )
+                    .children(inline.map(|control| div().flex_none().max_w_full().child(control))),
+            )
     }
 }
 
