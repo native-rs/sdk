@@ -94,7 +94,7 @@ impl RenderOnce for SettingsRow {
                     .items_center()
                     .gap(dip(m.gap_md))
                     .child(
-                        text.min_w(dip(m.settings_stack_below / 2))
+                        text.flex_basis(dip(m.settings_stack_below / 2))
                             .children(below.map(|control| div().flex().child(control))),
                     )
                     .children(inline.map(|control| div().flex_none().max_w_full().child(control))),
