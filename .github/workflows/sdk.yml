@@ -35,6 +35,11 @@ jobs:
           cargo +1.100.1 build -p native-setup --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/check-setup.ps1
+      - if: runner.os == 'Windows'
+        name: Build a new component from README in an empty project against this revision
+        timeout-minutes: 20
+        shell: powershell
+        run: ./scripts/check-clean.ps1 -Revision ${{ github.event.pull_request.head.sha || github.sha }}
       - if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
