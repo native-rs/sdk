@@ -455,6 +455,7 @@ impl RenderOnce for List {
         });
 
         let (on_open, on_select, has_menu) = (self.on_open, self.on_select, self.menu.is_some());
+        let key_focus = focus.clone();
         div()
             .id(self.id)
             .track_focus(&focus)
@@ -464,6 +465,10 @@ impl RenderOnce for List {
             .min_w_0()
             .p(dip(m.gap_xs))
             .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                // Keys pressed on a row's own button belong to that button.
+                if !key_focus.is_focused(window) {
+                    return;
+                }
                 let key = event.keystroke.key.as_str();
                 let mods = event.keystroke.modifiers;
                 let target = match key {
