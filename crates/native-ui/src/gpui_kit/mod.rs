@@ -112,13 +112,17 @@ impl NativeTheme {
 
     fn apply(theme: Self, cx: &mut App) {
         cx.set_global(theme);
+        cx.refresh_windows();
         let background = theme.window_background();
-        for handle in cx.windows() {
-            let _ = handle.update(cx, |_, window, _| {
-                window.set_background_appearance(background);
-                window.refresh();
-            });
-        }
+        // Deferred: the window whose event led here cannot be updated until it returns.
+        cx.defer(move |cx| {
+            for handle in cx.windows() {
+                let _ = handle.update(cx, |_, window, _| {
+                    window.set_background_appearance(background);
+                    window.refresh();
+                });
+            }
+        });
     }
 
     /// What GPUI is asked to put behind the window.
