@@ -488,6 +488,7 @@ impl RenderOnce for CommandBar {
         let len = split + self.trailing.len();
         let (state, roving, visible) = roving(&self.id, 0, len, window, cx);
         let (open, open_at) = kept(sub_id(&self.id, "menu"), window, cx, || None::<usize>);
+        let (shut, _) = kept(sub_id(&self.id, "shut"), window, cx, || false);
         let cursor = roving.cursor;
         let mut clicks: Vec<Option<Handler<ClickEvent>>> = Vec::with_capacity(len);
         let mut left = Vec::new();
@@ -518,11 +519,15 @@ impl RenderOnce for CommandBar {
             let click: Option<Handler<ClickEvent>> = if command.disabled {
                 None
             } else if command.menu.is_some() {
-                let open = open.clone();
+                let (open, shut) = (open.clone(), shut.clone());
                 Some(handler(
-                    move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    move |event: &ClickEvent, _: &mut Window, cx: &mut App| {
+                        // The press that closed this command's menu does not open it again.
+                        if shut.update(cx, |s, _| std::mem::take(s)) && !event.is_keyboard() {
+                            return;
+                        }
                         open.update(cx, |o, cx| {
-                            *o = if *o == Some(index) { None } else { Some(index) };
+                            *o = Some(index);
                             cx.notify();
                         })
                     },
@@ -552,7 +557,12 @@ impl RenderOnce for CommandBar {
                     s.child(icon_in(Icon::ChevronDown, c.muted, cx))
                 });
             if let Some(click) = click {
+                let shut = shut.clone();
+                let was_open = open_at == Some(index);
                 button = button
+                    .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                        shut.update(cx, |s, _| *s = was_open)
+                    })
                     .cursor_pointer()
                     .hover(move |s| s.bg(fill(hover.fill)))
                     .active(move |s| s.bg(fill(pressed.fill)))
