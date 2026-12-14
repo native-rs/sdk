@@ -86,7 +86,10 @@ mod app {
     impl Browse {
         fn new(cx: &mut Context<Self>) -> Self {
             let search = cx.new(|cx| InputState::new("Поиск по заметкам", cx));
-            cx.subscribe(&search, |this: &mut Self, _, _: &InputEvent, cx| {
+            cx.subscribe(&search, |this: &mut Self, _, event: &InputEvent, cx| {
+                if !matches!(event, InputEvent::Change) {
+                    return;
+                }
                 this.selected.clear();
                 cx.notify();
             })

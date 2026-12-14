@@ -24,7 +24,10 @@ mod app {
         fn new(cx: &mut Context<Self>) -> Self {
             let search = cx.new(|cx| InputState::new("Поиск", cx));
             // The field tells the view when its text changes.
-            cx.subscribe(&search, |this: &mut Self, _, _: &InputEvent, cx| {
+            cx.subscribe(&search, |this: &mut Self, _, event: &InputEvent, cx| {
+                if !matches!(event, InputEvent::Change) {
+                    return;
+                }
                 // Rows are numbered within the filtered list, so a new filter drops the choice.
                 this.selected.clear();
                 cx.notify();
