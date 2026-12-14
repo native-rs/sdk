@@ -30,15 +30,15 @@ $sendTo = Join-Path $env:APPDATA 'Microsoft\Windows\SendTo\Проверка ус
 $menu = 'HKCU:\Software\Classes\Directory\Background\shell\native.SetupCheck'
 $link = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\native.\Проверка установки.lnk'
 
-function New-Setup([string]$Version, [string[]]$Extra) {
+function New-Setup([string]$Version, [string[]]$Extra, [string]$Id = 'native.setupcheck') {
     $payload = Join-Path $work "payload-$Version"
     New-Item -ItemType Directory -Force (Join-Path $payload 'licenses') | Out-Null
     Copy-Item 'target/debug/examples/showcase.exe' (Join-Path $payload 'Sample.exe')
     Set-Content (Join-Path $payload 'settings.txt') $Version
     foreach ($name in $Extra) { Set-Content (Join-Path $payload $name) $Version }
-    $manifest = Join-Path $work "manifest-$Version.json"
+    $manifest = Join-Path $work "manifest-$Id-$Version.json"
     $json = @{
-        id = 'native.setupcheck'; name = 'Проверка'; version = $Version
+        id = $Id; name = 'Проверка'; version = $Version
         summary = 'Пример приложения для проверки установщика native.'
         exe = 'Sample.exe'; dir = 'native\Setup Check'; arp = 'native.SetupCheck'
         display = 'Проверка установки'
@@ -48,7 +48,7 @@ function New-Setup([string]$Version, [string[]]$Extra) {
         links = @(@{ place = 'send_to'; name = 'Проверка установки'; arguments = '--send-to' })
     } | ConvertTo-Json -Depth 4
     [IO.File]::WriteAllText($manifest, $json, (New-Object Text.UTF8Encoding $false))
-    $out = Join-Path $work "Check-Setup-$Version.exe"
+    $out = Join-Path $work "Check-Setup-$Id-$Version.exe"
     & $tool pack --manifest $manifest --payload $payload --out $out --level 1 | Out-Host
     Write-Host "Packed $out"
     if ($LASTEXITCODE) { throw "pack failed: $LASTEXITCODE" }
@@ -103,6 +103,8 @@ $second = New-Setup '1.1.0' @('licenses\a.txt', 'new.txt')
 
 Save-Window $first 'setup-install'
 if (Test-Path $key) { throw 'Opening the window must not install anything' }
+# An application that native. Design has a sign for shows it beside its name.
+Save-Window (New-Setup '1.0.0' @() 'native.flow') 'setup-sign'
 
 Write-Host 'Installing 1.0.0'
 Invoke-Wait $first @('/silent')

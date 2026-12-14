@@ -12,7 +12,7 @@ use native_ui::{
 use std::{
     path::PathBuf,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -201,6 +201,33 @@ impl Setup {
     }
 }
 
+/// The application's own sign from native. Design, by the last part of its identifier. None for an application Design has no sign for.
+fn logo(id: &str, dark: bool) -> Option<Arc<Image>> {
+    macro_rules! signs {
+        ($($name:literal),*) => {
+            match (id.rsplit('.').next()?, dark) {
+                $(($name, false) => Some(&include_bytes!(concat!("../assets/apps/", $name, "-light.svg"))[..]),
+                ($name, true) => Some(&include_bytes!(concat!("../assets/apps/", $name, "-dark.svg"))[..]),)*
+                _ => None,
+            }
+        };
+    }
+    static SIGNS: Mutex<Vec<(String, bool, Arc<Image>)>> = Mutex::new(Vec::new());
+    let mut signs = SIGNS.lock().ok()?;
+    if let Some((.., image)) = signs
+        .iter()
+        .find(|(name, shade, _)| name == id && *shade == dark)
+    {
+        return Some(image.clone());
+    }
+    let bytes = signs!(
+        "hub", "path", "flow", "pack", "srez", "clip", "run", "ctrl", "shift"
+    )?;
+    let image = Arc::new(Image::from_bytes(ImageFormat::Svg, bytes.to_vec()));
+    signs.push((id.into(), dark, image.clone()));
+    Some(image)
+}
+
 impl Render for Setup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = NativeTheme::new(scheme(window));
@@ -208,12 +235,12 @@ impl Render for Setup {
         let m = theme.tokens.metrics;
         let gap = |v: u16| px(f32::from(v));
 
-        let mut body = div()
+        let title = div()
             .flex_1()
+            .min_w_0()
             .flex()
             .flex_col()
-            .justify_center()
-            .gap(gap(m.gap_sm))
+            .gap(gap(m.gap_xs))
             .child(
                 div()
                     .text_size(px(28.))
@@ -228,6 +255,23 @@ impl Render for Setup {
                         _ => c.muted,
                     }))
                     .child(self.detail()),
+            );
+        let mut body = div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .gap(gap(m.gap_sm))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(gap(m.gap_lg))
+                    .children(
+                        logo(&self.manifest.id, theme.scheme == ColorScheme::Dark)
+                            .map(|sign| img(sign).flex_shrink_0().size(px(56.))),
+                    )
+                    .child(title),
             );
         if matches!(self.stage, Stage::Ready)
             && self.mode == Mode::Install
