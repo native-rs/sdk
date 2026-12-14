@@ -121,6 +121,27 @@ pub struct Metrics {
     pub indicator_width: u16,
     pub indicator_height: u16,
     pub progress_height: u16,
+    pub compact_row_height: u16,
+    pub menu_row_height: u16,
+    pub menu_compact_row_height: u16,
+    pub menu_item_radius: u16,
+    pub menu_edge: u16,
+    pub menu_scrollbar_gutter: u16,
+    pub menu_max_width: u16,
+    pub tab_height: u16,
+    pub tab_min_width: u16,
+    pub tab_max_width: u16,
+    pub sidebar_min_width: u16,
+    pub sidebar_max_width: u16,
+    pub rail_width: u16,
+    pub indicator_inset: u16,
+}
+
+/// The hover fill: a tint laid over whatever surface is under the pointer.
+#[derive(Clone, Copy, Debug)]
+pub struct Wash {
+    pub tint: Rgb,
+    pub hover_opacity: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -144,6 +165,8 @@ pub struct Motion {
     pub control_ms: u16,
     pub popup_ms: u16,
     pub panel_ms: u16,
+    pub highlight_ms: u16,
+    pub submenu_delay_ms: u16,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -152,6 +175,7 @@ pub struct Theme {
     pub metrics: Metrics,
     pub typography: Typography,
     pub motion: Motion,
+    pub wash: Wash,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -263,6 +287,19 @@ impl Theme {
                 palette.focus
             }),
         }
+    }
+
+    /// The colour of `surface` under the pointer. `colors.hover` is this for `paper` only: on `canvas` and `panel` it cannot be told
+    /// from the surface.
+    pub fn hover_over(self, surface: Rgb) -> Rgb {
+        let mix = |shift: u32| {
+            let (under, tint) = (
+                (surface.hex() >> shift & 255) as f32,
+                (self.wash.tint.hex() >> shift & 255) as f32,
+            );
+            ((under + (tint - under) * self.wash.hover_opacity).round() as u32) << shift
+        };
+        Rgb::from_hex(mix(16) | mix(8) | mix(0))
     }
 
     pub fn row(self, state: Interaction) -> ControlStyle {

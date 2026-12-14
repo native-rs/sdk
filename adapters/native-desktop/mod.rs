@@ -243,7 +243,11 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let c = self.theme.tokens.colors;
-        let hover = if chosen { c.selected } else { c.hover };
+        let hover = if chosen {
+            gpui_rgb(c.selected)
+        } else {
+            self.theme.hover_wash()
+        };
         div()
             .id(id.into())
             .flex()
@@ -254,7 +258,7 @@ impl Desktop {
             .rounded(px(6.))
             .when(chosen, |s| s.bg(gpui_rgb(c.selected)))
             .cursor_pointer()
-            .hover(move |s| s.bg(gpui_rgb(hover)))
+            .hover(move |s| s.bg(hover))
             .on_click(cx.listener(move |this, _, w, cx| {
                 this.act(action.clone(), w, cx);
                 cx.notify();

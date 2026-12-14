@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "revision": "2.5.0",
+  "revision": "2.6.0",
   "style": "native-flat",
   "light": {
     "canvas": "#F3F3F3",
@@ -67,6 +67,12 @@
     "popup_light_opacity": 0.98,
     "popup_dark_opacity": 0.98
   },
+  "wash": {
+    "light_tint": "#000000",
+    "light_hover_opacity": 0.05,
+    "dark_tint": "#FFFFFF",
+    "dark_hover_opacity": 0.04
+  },
   "metrics": {
     "gap_xs": 4,
     "gap_sm": 8,
@@ -87,7 +93,21 @@
     "focus_width": 2,
     "indicator_width": 3,
     "indicator_height": 16,
-    "progress_height": 3
+    "progress_height": 3,
+    "compact_row_height": 26,
+    "menu_row_height": 32,
+    "menu_compact_row_height": 28,
+    "menu_item_radius": 4,
+    "menu_edge": 8,
+    "menu_scrollbar_gutter": 10,
+    "menu_max_width": 440,
+    "tab_height": 28,
+    "tab_min_width": 72,
+    "tab_max_width": 220,
+    "sidebar_min_width": 160,
+    "sidebar_max_width": 420,
+    "rail_width": 56,
+    "indicator_inset": 8
   },
   "type": {
     "family": "Segoe UI Variable",
@@ -106,6 +126,8 @@
   "motion": {
     "control_ms": 90,
     "popup_ms": 130,
-    "panel_ms": 160
+    "panel_ms": 160,
+    "highlight_ms": 120,
+    "submenu_delay_ms": 220
   }
 }

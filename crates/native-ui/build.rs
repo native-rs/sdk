@@ -64,6 +64,14 @@ fn emit_theme(out: &mut String, const_name: &str, palette_key: &str, tokens: &Va
     }
     out.push_str("},\nmotion: Motion {\n");
     numbers(out, section(tokens, "motion"));
+    let wash = section(tokens, "wash");
+    out.push_str("},\nwash: Wash {\n");
+    color_field(out, "tint", &wash[&format!("{palette_key}_tint")]);
+    float_field(
+        out,
+        "hover_opacity",
+        &wash[&format!("{palette_key}_hover_opacity")],
+    );
     out.push_str("},\n};\n");
 }
 

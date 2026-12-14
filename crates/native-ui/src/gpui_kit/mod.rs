@@ -40,6 +40,12 @@ impl NativeTheme {
         }
     }
 
+    /// The hover fill for an element with no fill of its own, on any surface and over the window's backdrop.
+    pub fn hover_wash(&self) -> Rgba {
+        let wash = self.tokens.wash;
+        gpui_rgba(wash.tint, (wash.hover_opacity * 255.).round() as u8)
+    }
+
     pub const fn toggled(self) -> Self {
         match self.scheme {
             ColorScheme::Light => Self::new(ColorScheme::Dark),

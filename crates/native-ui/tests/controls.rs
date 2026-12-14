@@ -89,6 +89,18 @@ fn focus_row_and_input_states_work_in_both_themes() {
             ..Default::default()
         });
         assert_eq!(row.fill, theme.colors.hover);
+        // The wash gives the paper's hover colour, and a hover that shows on the canvas and the panel.
+        let near = |a: native_ui::Rgb, b: native_ui::Rgb| {
+            (0..3).all(|i| (a.hex() >> (i * 8) & 255).abs_diff(b.hex() >> (i * 8) & 255) <= 1)
+        };
+        assert!(near(
+            theme.hover_over(theme.colors.paper),
+            theme.colors.hover
+        ));
+        for surface in [theme.colors.canvas, theme.colors.panel] {
+            let shown = theme.hover_over(surface);
+            assert!((shown.hex() & 255).abs_diff(surface.hex() & 255) >= 8);
+        }
 
         let input = theme.input(Interaction {
             keyboard_focus: true,

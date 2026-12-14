@@ -74,7 +74,7 @@ impl NativeTheme {
         } else if state.pressed {
             colors.pressed
         } else if state.hovered {
-            colors.hover
+            self.tokens.hover_over(colors.panel)
         } else {
             colors.panel
         };
