@@ -430,6 +430,7 @@ impl RenderOnce for Slider {
         let bounds = window.use_keyed_state(super::sub_id(&self.id, "bounds"), cx, |_, _| {
             gpui::Bounds::<gpui::Pixels>::default()
         });
+        let (dragging, _) = super::kept(super::sub_id(&self.id, "drag"), window, cx, || false);
         let value = self.value;
         let width = f32::from(m.slider_width);
         let thumb = f32::from(m.slider_thumb);
@@ -446,9 +447,26 @@ impl RenderOnce for Slider {
             .when(self.disabled, |s| s.opacity(theme.wash.disabled_opacity))
             .child({
                 let bounds = bounds.clone();
+                let (drag, change) = (dragging.clone(), self.on_change.clone());
                 canvas(
                     move |area, _, cx| bounds.update(cx, |b, _| *b = area),
-                    |_, _, _, _| {},
+                    move |area, _, window, _| {
+                        // A drag follows the pointer anywhere in the window until release.
+                        let Some(change) = change else { return };
+                        let moved = drag.clone();
+                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                            if phase == gpui::DispatchPhase::Bubble && *moved.read(cx) {
+                                let left = f32::from(area.origin.x) + thumb / 2.0;
+                                let value = (f32::from(event.position.x) - left) / travel;
+                                change(&value.clamp(0.0, 1.0), window, cx);
+                            }
+                        });
+                        window.on_mouse_event(move |_: &gpui::MouseUpEvent, _, _, cx| {
+                            if *drag.read(cx) {
+                                drag.update(cx, |d, _| *d = false);
+                            }
+                        });
+                    },
                 )
                 .absolute()
                 .size_full()
@@ -503,15 +521,8 @@ impl RenderOnce for Slider {
             .on_mouse_down(MouseButton::Left, {
                 let (change, at) = (change.clone(), at.clone());
                 move |event: &MouseDownEvent, window, cx| {
+                    dragging.update(cx, |d, _| *d = true);
                     change(&at(event.position.x, cx), window, cx)
-                }
-            })
-            .on_mouse_move({
-                let change = change.clone();
-                move |event: &MouseMoveEvent, window, cx| {
-                    if event.pressed_button == Some(MouseButton::Left) {
-                        change(&at(event.position.x, cx), window, cx)
-                    }
                 }
             })
             .on_key_down(move |event: &KeyDownEvent, window, cx| {
