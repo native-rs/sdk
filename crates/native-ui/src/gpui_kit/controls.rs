@@ -56,6 +56,18 @@ impl Render for Tip {
     }
 }
 
+/// Controls that belong together, such as the choices of a setting or the buttons of a row:
+/// one line with the catalog's gap, wrapping when the place is narrow.
+pub fn group<E: IntoElement>(controls: impl IntoIterator<Item = E>, cx: &App) -> Div {
+    let m = NativeTheme::get(cx).tokens.metrics;
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(dip(m.gap_sm))
+        .children(controls)
+}
+
 pub(crate) fn tip(text: SharedString) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     move |_, cx| cx.new(|_| Tip(text.clone())).into()
 }

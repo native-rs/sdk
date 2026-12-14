@@ -13,7 +13,7 @@ mod app {
     use native_ui::gpui_kit::{
         Button, Command, CommandBar, Frame, InputEvent, InputState, List, ListRow, MenuItem,
         NativeTheme, NavItem, Navigation, SettingsGroup, SettingsPage, SettingsRow, Slider, Switch,
-        TextField, WindowSpec, init, open_window,
+        TextField, WindowSpec, group, init, open_window,
     };
     use native_ui::{Accent, Density, Icon, Profile, ThemeMode};
 
@@ -203,7 +203,7 @@ mod app {
                         .selected(on)
                         .on_click(move |_, _, cx| Self::set_profile(change, cx))
                 };
-            let row = |buttons: Vec<Button>| gpui::div().flex().gap_2().children(buttons);
+            let row = |buttons: Vec<Button>| group(buttons, cx);
             let page = SettingsPage::new(
                 "settings",
                 vec![

@@ -19,7 +19,9 @@ mod settings;
 mod states;
 mod window;
 
-pub use controls::{Badge, Button, IconButton, Keys, Progress, Slider, Switch, icon, icon_in};
+pub use controls::{
+    Badge, Button, IconButton, Keys, Progress, Slider, Switch, group, icon, icon_in,
+};
 pub use dialog::Dialog;
 pub use frame::{Frame, Scroll, mark};
 pub use input::{InputEvent, InputState, TextField};
