@@ -144,7 +144,7 @@ fn toolbar_buttons_are_flat_and_icons_are_unique_private_use_glyphs() {
             .iter()
             .all(|point| ('\u{E000}'..='\u{F8FF}').contains(point))
     );
-    // Every command icon is an SVG from Path's set; only the window buttons are font glyphs.
+    // Every command icon is an SVG from the Fluent set; only the window buttons are font glyphs.
     for icon in Icon::ALL {
         let window = matches!(
             icon,

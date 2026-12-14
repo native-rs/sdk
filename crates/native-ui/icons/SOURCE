@@ -1,2 +1,3 @@
 repo: native-rs/design
-folders: icons/actions (Gravity UI Icons, MIT, see LICENSE), icons/native
+folder: icons/actions (Fluent UI System Icons, MIT, see LICENSE)
+commit: 09b6d2bae2c156a47db451e32bb2479b1f29d0b9
