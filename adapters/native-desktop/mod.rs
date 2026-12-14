@@ -28,6 +28,8 @@ pub struct Desktop {
     pub theme_name: String,
     pub send: SendAction,
     pub hwnd: usize,
+    name: &'static str,
+    caption: bool,
     _subscriptions: Vec<Subscription>,
 }
 fn palette(theme: &str, w: &Window) -> NativeTheme {
@@ -45,8 +47,78 @@ fn palette(theme: &str, w: &Window) -> NativeTheme {
         ColorScheme::Light
     })
 }
+const CAPTION_HEIGHT: f32 = 32.;
 impl Desktop {
+    /// The window's own title bar, as in Path: the mark, the name and thin caption buttons. Windows
+    /// does the dragging, snapping and the buttons' actions through the control areas.
+    fn caption_bar(&self, w: &Window) -> Div {
+        let c = self.theme.tokens.colors;
+        let m = self.theme.tokens.metrics;
+        let button = |id: &'static str, icon: Icon, area: WindowControlArea, close: bool| {
+            let ink = if close { c.action_text } else { c.ink };
+            let (hover, pressed) = if close {
+                (gpui_rgb(c.danger), gpui_rgb(c.danger_pressed))
+            } else {
+                (gpui_rgb(c.hover), gpui_rgb(c.pressed))
+            };
+            div()
+                .id(id)
+                .w(px(46.))
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .occlude()
+                .window_control_area(area)
+                .hover(move |s| s.bg(hover).text_color(gpui_rgb(ink)))
+                .active(move |s| s.bg(pressed))
+                .child(self.theme.icon(icon).text_size(px(10.)))
+        };
+        let size = if w.is_maximized() {
+            Icon::WindowRestore
+        } else {
+            Icon::WindowMaximize
+        };
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(px(CAPTION_HEIGHT))
+            .text_color(gpui_rgb(c.ink))
+            .font_family(self.theme.tokens.typography.family)
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .id("caption-drag")
+                    .flex_1()
+                    .h_full()
+                    .pl(px(f32::from(m.gap_md)))
+                    .flex()
+                    .items_center()
+                    .gap(px(f32::from(m.gap_sm)))
+                    .window_control_area(WindowControlArea::Drag)
+                    .child(self.theme.mark(14.))
+                    .child(div().text_size(px(12.)).child(self.name)),
+            )
+            .child(button(
+                "caption-min",
+                Icon::WindowMinimize,
+                WindowControlArea::Min,
+                false,
+            ))
+            .child(button("caption-max", size, WindowControlArea::Max, false))
+            .child(button(
+                "caption-close",
+                Icon::WindowClose,
+                WindowControlArea::Close,
+                true,
+            ))
+    }
     fn new(
+        name: &'static str,
+        caption: bool,
         placeholder: &'static str,
         start: Start,
         w: &mut Window,
@@ -103,6 +175,8 @@ impl Desktop {
             previews: Default::default(),
             theme,
             hwnd,
+            name,
+            caption,
             query,
             focus,
             send,
@@ -267,12 +341,19 @@ impl Desktop {
 }
 impl Render for Desktop {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let shell = self
-            .theme
-            .window_surface()
-            .bg(gpui_rgb(self.theme.tokens.colors.canvas))
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, w, cx| {
+        let mut shell = self.theme.window_surface();
+        if !translucent() {
+            shell = shell.bg(gpui_rgb(self.theme.tokens.colors.canvas));
+        }
+        // The shell keeps the whole window, so what the application hangs on it (dropped files,
+        // keys) works over the title bar too. The title bar is painted after the application's
+        // content, so a dialog that covers the shell leaves the window's own buttons usable.
+        let caption = self.caption.then(|| self.caption_bar(w));
+        if caption.is_some() {
+            shell = shell.pt(px(CAPTION_HEIGHT));
+        }
+        let shell = shell.track_focus(&self.focus).on_key_down(cx.listener(
+            |this, e: &KeyDownEvent, w, cx| {
                 if e.keystroke.modifiers.control
                     && e.keystroke.key == "f"
                     && this.page != "no-search"
@@ -287,9 +368,60 @@ impl Render for Desktop {
                     this.key(e, w, cx);
                 }
                 cx.notify();
-            }));
-        self.draw(shell, w, cx)
+            },
+        ));
+        div()
+            .size_full()
+            .relative()
+            .child(self.draw(shell, w, cx))
+            .children(caption)
     }
+}
+/// Whether the window sits on Mica: Windows has the material (11 22H2 and later) and its
+/// "Transparency effects" switch is on. Otherwise the canvas is opaque, as in Path.
+fn translucent() -> bool {
+    use windows_sys::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
+    };
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    fn read(root: HKEY, key: &str, name: &str, kind: u32, out: &mut [u16; 16]) -> bool {
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
+        let mut len = 32u32;
+        unsafe {
+            RegGetValueW(
+                root,
+                wide(key).as_ptr(),
+                wide(name).as_ptr(),
+                kind,
+                std::ptr::null_mut(),
+                out.as_mut_ptr().cast(),
+                &mut len,
+            ) == 0
+        }
+    }
+    *ON.get_or_init(|| {
+        let mut build = [0u16; 16];
+        let mut effects = [0u16; 16];
+        let has_mica = read(
+            HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+            "CurrentBuildNumber",
+            RRF_RT_REG_SZ,
+            &mut build,
+        ) && String::from_utf16_lossy(&build)
+            .trim_end_matches('\0')
+            .parse::<u32>()
+            .is_ok_and(|n| n >= 22621);
+        let effects_off = read(
+            HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "EnableTransparency",
+            RRF_RT_REG_DWORD,
+            &mut effects,
+        ) && effects[0] == 0
+            && effects[1] == 0;
+        has_mica && !effects_off
+    })
 }
 pub fn open(
     name: &'static str,
@@ -310,6 +442,7 @@ pub fn open(
         let options = WindowOptions {
             titlebar: (!popup).then(|| TitlebarOptions {
                 title: Some(name.into()),
+                appears_transparent: true,
                 ..Default::default()
             }),
             kind: if popup {
@@ -327,10 +460,19 @@ pub fn open(
                 cx,
             ))),
             window_min_size: Some(size(px(minimum.0), px(minimum.1))),
+            // The canvas is a tint over Mica, as in Path.
+            window_background: if translucent() {
+                WindowBackgroundAppearance::MicaAltBackdrop
+            } else {
+                WindowBackgroundAppearance::Opaque
+            },
             ..Default::default()
         };
         let opened = cx.open_window(options, move |w, cx| {
-            cx.new(|cx| Desktop::new(placeholder, start, w, cx))
+            cx.new(|cx| {
+                let short = name.rsplit(" / ").next().unwrap_or(name);
+                Desktop::new(short, !popup, placeholder, start, w, cx)
+            })
         });
         cx.spawn(async move |cx| match opened.await {
             Ok(handle) => {
