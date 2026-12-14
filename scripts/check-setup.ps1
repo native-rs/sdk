@@ -33,7 +33,7 @@ $link = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\native.\П
 function New-Setup([string]$Version, [string[]]$Extra, [string]$Id = 'native.setupcheck') {
     $payload = Join-Path $work "payload-$Version"
     New-Item -ItemType Directory -Force (Join-Path $payload 'licenses') | Out-Null
-    Copy-Item 'target/debug/examples/showcase.exe' (Join-Path $payload 'Sample.exe')
+    Copy-Item 'target/debug/examples/template.exe' (Join-Path $payload 'Sample.exe')
     Set-Content (Join-Path $payload 'settings.txt') $Version
     foreach ($name in $Extra) { Set-Content (Join-Path $payload $name) $Version }
     $manifest = Join-Path $work "manifest-$Id-$Version.json"
