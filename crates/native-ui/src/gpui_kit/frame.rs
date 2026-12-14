@@ -297,8 +297,18 @@ impl RenderOnce for Frame {
         });
 
         let on_key = self.on_key;
+        // With nothing in focus GPUI sends keys to the root view, above this listener, so
+        // the frame holds the focus itself until a control takes it.
+        let root = window
+            .use_keyed_state("native-frame-focus", cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone();
+        if window.focused(cx).is_none() {
+            window.focus(&root, cx);
+        }
         div()
             .id("native-frame")
+            .track_focus(&root)
             .size_full()
             .relative()
             .flex()
