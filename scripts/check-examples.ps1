@@ -160,18 +160,22 @@ try {
     # The profile is changed while the program runs: accent, material, density.
     [void][Shot]::MoveWindow($handle, 8, 8, 936, 628, $true)
     Send-Click 100 -60
-    $null = Save-Frame 'browse-profile-graphite'
-    Send-Click 608 353
-    $null = Save-Frame 'browse-profile-green'
-    Send-Click 710 353
-    $null = Save-Frame 'browse-profile-orange'
-    Send-Click 814 353
-    $null = Save-Frame 'browse-profile-rose'
-    Send-Click 690 442
+    # The accent fills the slider of the second page, so each accent is shown there.
+    foreach ($accent in @(@('graphite', 516), @('green', 608), @('orange', 710), @('rose', 814))) {
+        Send-Click 337 167
+        Send-Click $accent[1] 353
+        Send-Click 337 205
+        $null = Save-Frame "browse-profile-$($accent[0])"
+    }
+    Send-Click 337 167
+    $null = Save-Frame 'browse-profile-mica-alt'
+    Send-Click 597 465
+    $null = Save-Frame 'browse-profile-mica'
+    Send-Click 685 465
     $null = Save-Frame 'browse-profile-solid'
-    Send-Click 877 532
+    Send-Click 877 536
     $null = Save-Frame 'browse-profile-compact'
-    Send-Click 28 106
+    Send-Click 28 98
     $null = Save-Frame 'browse-profile-compact-tiles'
 } finally { Stop-Example }
 

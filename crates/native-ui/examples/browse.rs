@@ -64,6 +64,11 @@ mod app {
             place: "Учёба",
             changed: "3 ноя",
         },
+        Note {
+            title: "Показания счётчиков",
+            place: "Личное",
+            changed: "28 окт",
+        },
     ];
 
     #[derive(Clone, Copy, PartialEq)]
