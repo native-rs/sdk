@@ -118,8 +118,6 @@ pub struct Metrics {
     pub window_radius: u16,
     pub hairline_width: u16,
     pub focus_width: u16,
-    pub indicator_width: u16,
-    pub indicator_height: u16,
     pub progress_height: u16,
     pub compact_row_height: u16,
     pub menu_row_height: u16,
@@ -134,7 +132,29 @@ pub struct Metrics {
     pub sidebar_min_width: u16,
     pub sidebar_max_width: u16,
     pub rail_width: u16,
-    pub indicator_inset: u16,
+    pub titlebar_compact_height: u16,
+    pub address_height: u16,
+    pub address_compact_height: u16,
+    pub command_bar_height: u16,
+    pub command_bar_compact_height: u16,
+    pub nav_item_height: u16,
+    pub nav_item_gap: u16,
+    pub settings_nav_width: u16,
+    pub settings_nav_strip_width: u16,
+    pub settings_nav_strip_below: u16,
+    pub settings_row_min_height: u16,
+    pub settings_row_padding: u16,
+    pub settings_section_gap: u16,
+    pub switch_width: u16,
+    pub switch_height: u16,
+    pub switch_thumb: u16,
+    pub switch_inset: u16,
+    pub slider_width: u16,
+    pub slider_height: u16,
+    pub slider_track: u16,
+    pub slider_thumb: u16,
+    pub field_icon_size: u16,
+    pub popup_gap: u16,
 }
 
 /// The hover fill: a tint laid over whatever surface is under the pointer.
@@ -142,6 +162,8 @@ pub struct Metrics {
 pub struct Wash {
     pub tint: Rgb,
     pub hover_opacity: f32,
+    /// How much of a control that cannot be used stays visible.
+    pub disabled_opacity: f32,
 }
 
 #[derive(Clone, Copy, Debug)]

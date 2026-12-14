@@ -51,7 +51,7 @@ impl NativeTheme {
             (self.tokens.colors.canvas, self.tokens.colors.muted)
         };
         div()
-            .h(px(f32::from(self.tokens.metrics.compact_height)))
+            .h(px(f32::from(self.tokens.metrics.tab_height)))
             .px(px(f32::from(self.tokens.metrics.gap_md)))
             .rounded(px(f32::from(self.tokens.metrics.control_radius)))
             .bg(gpui_rgb(bg))
@@ -62,7 +62,7 @@ impl NativeTheme {
             .child(label.into())
     }
 
-    /// Navigation item. The current item gets the `selected` fill and the `action` indicator.
+    /// Navigation item. The current item is marked by the `selected` fill alone, as in Path.
     pub fn nav_item(&self, state: Interaction, label: impl Into<SharedString>) -> Div {
         let colors = self.tokens.colors;
         let metrics = self.tokens.metrics;
@@ -78,27 +78,15 @@ impl NativeTheme {
         } else {
             colors.panel
         };
-        let indicator = if state.selected && !disabled {
-            colors.action
-        } else {
-            fill
-        };
         let mut el = div()
-            .h(px(f32::from(metrics.row_height)))
-            .pr(px(f32::from(metrics.gap_sm)))
+            .h(px(f32::from(metrics.nav_item_height)))
+            .px(px(f32::from(metrics.gap_md)))
             .rounded(px(f32::from(metrics.control_radius)))
             .bg(gpui_rgb(fill))
             .text_color(gpui_rgb(self.tokens.row(state).text))
             .flex()
             .items_center()
             .gap(px(f32::from(metrics.gap_sm)))
-            .child(
-                div()
-                    .w(px(f32::from(metrics.indicator_width)))
-                    .h(px(f32::from(metrics.indicator_height)))
-                    .rounded(px(f32::from(metrics.indicator_width) / 2.0))
-                    .bg(gpui_rgb(indicator)),
-            )
             .child(label.into());
         if state.keyboard_focus && !disabled {
             el = el.border_2().border_color(gpui_rgb(colors.focus));
@@ -106,7 +94,8 @@ impl NativeTheme {
         el
     }
 
-    /// Settings row: title, description and a chevron, separated from neighbours by surface only.
+    /// Settings row: title, description and a chevron, on the page's own surface with a rule under
+    /// it, as in Path's settings.
     pub fn settings_row(
         &self,
         title: impl Into<SharedString>,
@@ -114,10 +103,11 @@ impl NativeTheme {
     ) -> Div {
         div()
             .w_full()
-            .px(px(f32::from(self.tokens.metrics.gap_lg)))
-            .py(px(f32::from(self.tokens.metrics.gap_md)))
-            .rounded(px(f32::from(self.tokens.metrics.control_radius)))
-            .bg(gpui_rgb(self.tokens.colors.panel))
+            .min_h(px(f32::from(self.tokens.metrics.settings_row_min_height)))
+            .px(px(f32::from(self.tokens.metrics.settings_row_padding)))
+            .py(px(f32::from(self.tokens.metrics.gap_sm)))
+            .border_b_1()
+            .border_color(gpui_rgb(self.tokens.colors.rule))
             .flex()
             .items_center()
             .justify_between()

@@ -97,11 +97,20 @@ impl NativeTheme {
         } else {
             self.tokens.colors.muted
         };
+        let metrics = self.tokens.metrics;
+        // The thumb stays `switch_inset` from the track's outer edge whatever border is drawn.
+        let border = if style.focus.is_some() {
+            2.0
+        } else if checked {
+            0.0
+        } else {
+            1.0
+        };
         let mut track = div()
-            .w(px(36.0))
-            .h(px(20.0))
-            .p(px(if style.focus.is_some() { 1.0 } else { 2.0 }))
-            .rounded(px(10.0))
+            .w(px(f32::from(metrics.switch_width)))
+            .h(px(f32::from(metrics.switch_height)))
+            .p(px(f32::from(metrics.switch_inset) - border))
+            .rounded(px(f32::from(metrics.switch_height) / 2.0))
             .bg(gpui_rgb(style.fill))
             .flex()
             .items_center();
@@ -119,9 +128,9 @@ impl NativeTheme {
         }
         track.child(
             div()
-                .w(px(14.0))
-                .h(px(14.0))
-                .rounded(px(7.0))
+                .w(px(f32::from(metrics.switch_thumb)))
+                .h(px(f32::from(metrics.switch_thumb)))
+                .rounded(px(f32::from(metrics.switch_thumb) / 2.0))
                 .bg(gpui_rgb(thumb_bg)),
         )
     }

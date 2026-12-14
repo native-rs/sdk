@@ -72,6 +72,7 @@ fn emit_theme(out: &mut String, const_name: &str, palette_key: &str, tokens: &Va
         "hover_opacity",
         &wash[&format!("{palette_key}_hover_opacity")],
     );
+    float_field(out, "disabled_opacity", &wash["disabled_opacity"]);
     out.push_str("},\n};\n");
 }
 
