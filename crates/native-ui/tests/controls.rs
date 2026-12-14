@@ -144,6 +144,22 @@ fn toolbar_buttons_are_flat_and_icons_are_unique_private_use_glyphs() {
             .iter()
             .all(|point| ('\u{E000}'..='\u{F8FF}').contains(point))
     );
+    // Every command icon is an SVG from Path's set; only the window buttons are font glyphs.
+    for icon in Icon::ALL {
+        let window = matches!(
+            icon,
+            Icon::WindowMinimize | Icon::WindowMaximize | Icon::WindowRestore | Icon::WindowClose
+        );
+        match icon.svg() {
+            Some(data) => {
+                assert!(!window);
+                let text = std::str::from_utf8(data).unwrap();
+                assert!(text.contains("viewBox=\"0 0 16 16\""), "{icon:?}");
+                assert!(text.contains("currentColor"), "{icon:?}");
+            }
+            None => assert!(window, "{icon:?}"),
+        }
+    }
 }
 
 #[test]

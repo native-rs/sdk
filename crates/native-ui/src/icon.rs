@@ -1,4 +1,6 @@
-//! Command glyphs from the Windows 11 system icon font.
+//! Command icons: Path's set from `native-rs/design` (`icons/actions`, `icons/native`), drawn
+//! as single-colour SVG. Only the window's own buttons use the Windows icon font, as every
+//! Windows title bar does.
 //!
 //! File, folder and drive icons are not listed here: components request those from the
 //! Windows Shell so they match the rest of the system.
@@ -89,6 +91,50 @@ impl Icon {
         Self::WindowRestore,
         Self::WindowClose,
     ];
+
+    /// The icon as SVG, 16 × 16, painted in one colour. `None` for the window buttons, which
+    /// are glyphs of the Windows icon font.
+    pub const fn svg(self) -> Option<&'static [u8]> {
+        match self {
+            Self::Back => Some(include_bytes!("../icons/arrow-left.svg")),
+            Self::Forward => Some(include_bytes!("../icons/arrow-right.svg")),
+            Self::Up => Some(include_bytes!("../icons/arrow-up.svg")),
+            Self::Refresh => Some(include_bytes!("../icons/arrow-rotate-right.svg")),
+            Self::Home => Some(include_bytes!("../icons/house.svg")),
+            Self::Search => Some(include_bytes!("../icons/magnifier.svg")),
+            Self::Add => Some(include_bytes!("../icons/plus.svg")),
+            Self::NewFolder => Some(include_bytes!("../icons/folder-plus.svg")),
+            Self::Cut => Some(include_bytes!("../icons/scissors.svg")),
+            Self::Copy => Some(include_bytes!("../icons/copy.svg")),
+            Self::Paste => Some(include_bytes!("../icons/clipboard-paste.svg")),
+            Self::Rename => Some(include_bytes!("../icons/font-cursor.svg")),
+            Self::Delete => Some(include_bytes!("../icons/trash-bin.svg")),
+            Self::Share => Some(include_bytes!("../icons/arrow-up-from-square.svg")),
+            Self::Sort => Some(include_bytes!("../icons/arrow-up-arrow-down.svg")),
+            Self::Filter => Some(include_bytes!("../icons/funnel.svg")),
+            Self::View => Some(include_bytes!("../icons/layout-cells.svg")),
+            Self::More => Some(include_bytes!("../icons/ellipsis.svg")),
+            Self::Settings => Some(include_bytes!("../icons/gear.svg")),
+            Self::Pin => Some(include_bytes!("../icons/pin.svg")),
+            Self::Folder => Some(include_bytes!("../icons/folder.svg")),
+            Self::Download => Some(include_bytes!("../icons/arrow-down-to-line.svg")),
+            Self::Save => Some(include_bytes!("../icons/floppy-disk.svg")),
+            Self::Edit => Some(include_bytes!("../icons/pencil.svg")),
+            Self::Play => Some(include_bytes!("../icons/play.svg")),
+            Self::Pause => Some(include_bytes!("../icons/pause.svg")),
+            Self::Accept => Some(include_bytes!("../icons/check.svg")),
+            Self::Cancel => Some(include_bytes!("../icons/xmark.svg")),
+            Self::ChevronLeft => Some(include_bytes!("../icons/chevron-left.svg")),
+            Self::ChevronRight => Some(include_bytes!("../icons/chevron-right.svg")),
+            Self::ChevronUp => Some(include_bytes!("../icons/chevron-up.svg")),
+            Self::ChevronDown => Some(include_bytes!("../icons/chevron-down.svg")),
+            Self::Menu => Some(include_bytes!("../icons/bars.svg")),
+            Self::WindowMinimize
+            | Self::WindowMaximize
+            | Self::WindowRestore
+            | Self::WindowClose => None,
+        }
+    }
 
     /// Private-use code point shared by `Segoe Fluent Icons` and `Segoe MDL2 Assets`.
     pub const fn code_point(self) -> char {

@@ -1,8 +1,8 @@
 //! Controls: buttons, icons, inputs, toggles, badges, shortcut chips, progress.
 
 use super::{NativeTheme, gpui_rgb};
-use crate::{Button, ICON_FONT, Icon, Interaction};
-use gpui::{Div, SharedString, div, prelude::*, px};
+use crate::{Button, ICON_FONT, Icon, Interaction, Rgb};
+use gpui::{Div, SharedString, div, prelude::*, px, svg};
 
 impl NativeTheme {
     /// Button styled from tokens, including the keyboard focus ring.
@@ -26,12 +26,29 @@ impl NativeTheme {
         el
     }
 
-    /// Single-colour command glyph from the Windows icon font; inherits the text colour.
+    /// Command icon in the text colour `ink`. Use [`Self::icon_in`] on any other colour: an SVG
+    /// does not inherit the colour of the element around it.
     pub fn icon(&self, icon: Icon) -> Div {
-        div()
-            .font_family(ICON_FONT)
-            .text_size(px(f32::from(self.tokens.metrics.icon_size)))
-            .child(SharedString::from(icon.code_point().to_string()))
+        self.icon_in(icon, self.tokens.colors.ink)
+    }
+
+    /// Command icon painted in `color`.
+    pub fn icon_in(&self, icon: Icon, color: Rgb) -> Div {
+        let size = px(f32::from(self.tokens.metrics.icon_size));
+        match icon.svg() {
+            Some(data) => div().flex_none().child(
+                svg()
+                    .data(data)
+                    .size(size)
+                    .flex_none()
+                    .text_color(gpui_rgb(color)),
+            ),
+            None => div()
+                .font_family(ICON_FONT)
+                .text_size(size)
+                .text_color(gpui_rgb(color))
+                .child(SharedString::from(icon.code_point().to_string())),
+        }
     }
 
     /// Borderless square command-bar button. Give it an id and a tooltip at the call site.
@@ -47,7 +64,7 @@ impl NativeTheme {
             .flex()
             .items_center()
             .justify_center()
-            .child(self.icon(icon));
+            .child(self.icon_in(icon, style.text));
         if let Some(focus) = style.focus {
             el = el.border_2().border_color(gpui_rgb(focus));
         }

@@ -124,10 +124,6 @@ impl NativeTheme {
                             .child(subtitle.into()),
                     ),
             )
-            .child(
-                self.icon(Icon::ChevronRight)
-                    .text_size(px(f32::from(self.tokens.typography.secondary_size)))
-                    .text_color(gpui_rgb(self.tokens.colors.muted)),
-            )
+            .child(self.icon_in(Icon::ChevronRight, self.tokens.colors.muted))
     }
 }

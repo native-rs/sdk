@@ -154,7 +154,7 @@ impl Desktop {
             .bg(gpui_rgb(c.paper))
             .border_1()
             .border_color(gpui_rgb(c.edge))
-            .child(self.theme.icon(Icon::Search))
+            .child(self.theme.icon_in(Icon::Search, c.muted))
             .child(self.query.clone())
     }
     pub fn button(
