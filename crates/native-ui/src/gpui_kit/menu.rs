@@ -251,21 +251,27 @@ impl RenderOnce for Menu {
                 });
             if item.usable() {
                 let hover_state = state.clone();
+                let hover_focus = focus.clone();
                 let click_state = state.clone();
                 let (click, close) = (item.on_click.clone(), close.clone());
                 let delay = Duration::from_millis(u64::from(t.motion.submenu_delay_ms));
                 row = row
-                    .on_hover(move |hovered: &bool, _, cx| {
+                    .on_hover(move |hovered: &bool, window, cx| {
                         if !*hovered {
                             return;
                         }
-                        hover_state.update(cx, |s, cx| {
+                        let closed = hover_state.update(cx, |s, cx| {
                             s.active = Some(index);
-                            if s.submenu != Some(index) {
-                                s.submenu = None;
-                            }
                             cx.notify();
+                            s.submenu.is_some_and(|open| open != index) && {
+                                s.submenu = None;
+                                true
+                            }
                         });
+                        if closed {
+                            // The submenu had the keyboard; it comes back to this menu.
+                            window.focus(&hover_focus, cx);
+                        }
                         if has_sub {
                             // The submenu opens if the pointer is still here after the delay.
                             let state = hover_state.clone();
