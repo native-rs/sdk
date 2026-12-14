@@ -28,3 +28,7 @@ required-features = ["gpui"]
 [[example]]
 name = "queue"
 required-features = ["gpui"]
+
+[[example]]
+name = "template"
+required-features = ["gpui"]
