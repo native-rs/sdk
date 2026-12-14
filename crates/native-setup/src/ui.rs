@@ -6,8 +6,8 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 use native_ui::{
-    Button, ColorScheme, Interaction,
-    gpui_kit::{NativeTheme, gpui_rgb},
+    ButtonKind, ColorScheme, Profile,
+    gpui_kit::{Button, NativeTheme, Progress, gpui_rgb, init, mark},
 };
 use std::{
     path::PathBuf,
@@ -42,13 +42,6 @@ struct Setup {
     restarted: Arc<AtomicBool>,
     focus: FocusHandle,
     _appearance: Subscription,
-}
-
-fn scheme(window: &Window) -> ColorScheme {
-    match window.appearance() {
-        WindowAppearance::Dark | WindowAppearance::VibrantDark => ColorScheme::Dark,
-        _ => ColorScheme::Light,
-    }
 }
 
 impl Setup {
@@ -176,28 +169,17 @@ impl Setup {
     }
 
     fn button(
-        &self,
-        theme: &NativeTheme,
         id: &'static str,
-        role: Button,
+        kind: ButtonKind,
         label: impl Into<SharedString>,
         cx: &mut Context<Self>,
         action: fn(&mut Self, &mut Context<Self>),
-    ) -> Stateful<Div> {
-        let hovered = theme.tokens.button(
-            role,
-            Interaction {
-                hovered: true,
-                ..Default::default()
-            },
-        );
-        theme
-            .button(role, Interaction::default(), label)
-            .id(id)
-            .min_w(px(104.))
-            .cursor_pointer()
-            .hover(move |s| s.bg(gpui_rgb(hovered.fill)))
-            .on_click(cx.listener(move |this, _, _, cx| action(this, cx)))
+    ) -> Div {
+        div().min_w(px(104.)).flex().justify_end().child(
+            Button::new(id, label)
+                .kind(kind)
+                .on_click(cx.listener(move |this, _, _, cx| action(this, cx))),
+        )
     }
 }
 
@@ -229,8 +211,8 @@ fn logo(id: &str, dark: bool) -> Option<Arc<Image>> {
 }
 
 impl Render for Setup {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = NativeTheme::new(scheme(window));
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = NativeTheme::get(cx);
         let c = theme.tokens.colors;
         let m = theme.tokens.metrics;
         let gap = |v: u16| px(f32::from(v));
@@ -295,7 +277,7 @@ impl Render for Setup {
                     .gap(gap(m.gap_sm))
                     .h(gap(m.button_height))
                     .child(div().text_color(gpui_rgb(c.muted)).child(label))
-                    .child(theme.progress(share.unwrap_or(0.)));
+                    .child(Progress::new(share));
             }
             Stage::Ready | Stage::Failed(_) => {
                 let failed = matches!(self.stage, Stage::Failed(_));
@@ -315,21 +297,19 @@ impl Render for Setup {
                             .text_color(gpui_rgb(c.muted))
                             .child(self.folder.display().to_string()),
                     )
-                    .child(self.button(
-                        &theme,
+                    .child(Self::button(
                         "cancel",
-                        Button::Quiet,
+                        ButtonKind::Quiet,
                         "Отмена",
                         cx,
                         |this, cx| this.finish(false, cx),
                     ))
-                    .child(self.button(
-                        &theme,
+                    .child(Self::button(
                         "main",
                         if self.mode == Mode::Uninstall && !failed {
-                            Button::Destructive
+                            ButtonKind::Destructive
                         } else {
-                            Button::Primary
+                            ButtonKind::Primary
                         },
                         main,
                         cx,
@@ -340,27 +320,24 @@ impl Render for Setup {
                 footer = footer.child(div().flex_1());
                 if self.mode == Mode::Install {
                     footer = footer
-                        .child(self.button(
-                            &theme,
+                        .child(Self::button(
                             "close",
-                            Button::Quiet,
+                            ButtonKind::Quiet,
                             "Закрыть",
                             cx,
                             |this, cx| this.finish(false, cx),
                         ))
-                        .child(self.button(
-                            &theme,
+                        .child(Self::button(
                             "main",
-                            Button::Primary,
+                            ButtonKind::Primary,
                             format!("Открыть {}", self.manifest.name),
                             cx,
                             |this, cx| this.finish(true, cx),
                         ));
                 } else {
-                    footer = footer.child(self.button(
-                        &theme,
+                    footer = footer.child(Self::button(
                         "main",
-                        Button::Primary,
+                        ButtonKind::Primary,
                         "Закрыть",
                         cx,
                         |this, cx| this.finish(false, cx),
@@ -369,8 +346,13 @@ impl Render for Setup {
             }
         }
 
-        theme
-            .window_surface()
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .text_color(gpui_rgb(c.ink))
+            .font_family(theme.tokens.typography.family)
+            .text_size(gap(theme.tokens.typography.body_size))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 match event.keystroke.key.as_str() {
@@ -389,7 +371,7 @@ impl Render for Setup {
                     .flex()
                     .items_center()
                     .gap(gap(m.gap_sm))
-                    .child(theme.mark(22.))
+                    .child(mark(22., cx))
                     .child(div().font_weight(FontWeight::SEMIBOLD).child("native."))
                     .child(div().text_color(gpui_rgb(c.muted)).child(match self.mode {
                         Mode::Install => "Установка",
@@ -415,6 +397,7 @@ pub fn run(mode: Mode, package: Package, folder: PathBuf) {
         manifest.name
     );
     gpui_platform::application().run(move |cx: &mut App| {
+        init(Profile::DEFAULT, cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
@@ -454,7 +437,9 @@ pub fn run(mode: Mode, package: Package, folder: PathBuf) {
                     package: Some(package),
                     restarted: Arc::default(),
                     focus,
-                    _appearance: cx.observe_window_appearance(window, |_, _, cx| cx.notify()),
+                    _appearance: cx.observe_window_appearance(window, |_, window, cx| {
+                        NativeTheme::system_changed(window.appearance(), cx)
+                    }),
                 }
             })
         });

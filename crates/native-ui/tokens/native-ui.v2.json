@@ -1,6 +1,7 @@
 {
   "schema_version": 2,
-  "revision": "2.7.0",
+  "revision": "2.8.0",
+  "release": "1.0.0",
   "style": "native-flat",
   "light": {
     "canvas": "#F3F3F3",
@@ -58,8 +59,71 @@
     "success": "#6CCB5F",
     "success_fill": "#1E3A24"
   },
+  "accents": {
+    "graphite": {
+      "light": {
+        "action": "#2E2E30",
+        "action_hover": "#424245",
+        "action_pressed": "#1F1F21",
+        "action_text": "#FFFFFF"
+      },
+      "dark": {
+        "action": "#DCDCDC",
+        "action_hover": "#ECECEC",
+        "action_pressed": "#C6C6C6",
+        "action_text": "#1A1A1A"
+      }
+    },
+    "green": {
+      "light": {
+        "action": "#1F6B45",
+        "action_hover": "#357A58",
+        "action_pressed": "#1A5B3B",
+        "action_text": "#FFFFFF"
+      },
+      "dark": {
+        "action": "#8FD3A8",
+        "action_hover": "#ABDEBE",
+        "action_pressed": "#7EBA94",
+        "action_text": "#1A1A1A"
+      }
+    },
+    "orange": {
+      "light": {
+        "action": "#9A4A12",
+        "action_hover": "#A45C2A",
+        "action_pressed": "#833F0F",
+        "action_text": "#FFFFFF"
+      },
+      "dark": {
+        "action": "#F0B27A",
+        "action_hover": "#F4C59B",
+        "action_pressed": "#D39D6B",
+        "action_text": "#1A1A1A"
+      }
+    },
+    "rose": {
+      "light": {
+        "action": "#A3324A",
+        "action_hover": "#AC465C",
+        "action_pressed": "#8B2A3F",
+        "action_text": "#FFFFFF"
+      },
+      "dark": {
+        "action": "#F0A0B0",
+        "action_hover": "#F4B8C4",
+        "action_pressed": "#D38D9B",
+        "action_text": "#1A1A1A"
+      }
+    }
+  },
   "backdrop": {
     "default": "mica_alt",
+    "materials": [
+      "mica_alt",
+      "mica",
+      "solid"
+    ],
     "light_tint": "#F3F3F3",
     "light_opacity": 0.85,
     "dark_tint": "#202020",
@@ -128,7 +192,15 @@
     "slider_track": 4,
     "slider_thumb": 18,
     "field_icon_size": 14,
-    "popup_gap": 4
+    "popup_gap": 4,
+    "dialog_width": 440,
+    "dialog_max_width": 560,
+    "dialog_padding": 24,
+    "window_min_width": 360,
+    "window_min_height": 240,
+    "sidebar_rail_below": 720,
+    "command_labels_below": 560,
+    "settings_stack_below": 480
   },
   "type": {
     "family": "Segoe UI Variable",
@@ -150,5 +222,16 @@
     "panel_ms": 160,
     "highlight_ms": 120,
     "submenu_delay_ms": 220
+  },
+  "density": {
+    "default": "comfortable",
+    "compact": {
+      "row_height": "compact_row_height",
+      "toolbar_height": "titlebar_compact_height",
+      "address_height": "address_compact_height",
+      "command_bar_height": "command_bar_compact_height",
+      "menu_row_height": "menu_compact_row_height",
+      "button_height": "compact_height"
+    }
   }
 }

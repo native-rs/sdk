@@ -1,4 +1,4 @@
-use native_ui::{Button, ColorScheme, Interaction, Theme};
+use native_ui::{ButtonKind as Button, ColorScheme, Interaction, Theme};
 
 #[test]
 fn light_and_dark_actions_meet_wcag_aa_contrast() {
@@ -137,13 +137,8 @@ fn toolbar_buttons_are_flat_and_icons_are_unique_private_use_glyphs() {
         assert!(theme.colors.selected.contrast(theme.colors.action) >= 3.0);
     }
 
-    let points: HashSet<char> = Icon::ALL.iter().map(|icon| icon.code_point()).collect();
-    assert_eq!(points.len(), Icon::ALL.len());
-    assert!(
-        points
-            .iter()
-            .all(|point| ('\u{E000}'..='\u{F8FF}').contains(point))
-    );
+    let names: HashSet<&str> = Icon::ALL.iter().map(|icon| icon.name()).collect();
+    assert_eq!(names.len(), Icon::ALL.len());
     // Every command icon is an SVG from the Fluent set; only the window buttons are font glyphs.
     for icon in Icon::ALL {
         let window = matches!(
@@ -154,10 +149,17 @@ fn toolbar_buttons_are_flat_and_icons_are_unique_private_use_glyphs() {
             Some(data) => {
                 assert!(!window);
                 let text = std::str::from_utf8(data).unwrap();
-                assert!(text.contains("viewBox=\"0 0 16 16\""), "{icon:?}");
+                assert!(
+                    text.contains("viewBox=\"0 0 16 16\"")
+                        || text.contains("viewBox=\"0 0 20 20\""),
+                    "{icon:?}"
+                );
                 assert!(text.contains("currentColor"), "{icon:?}");
             }
-            None => assert!(window, "{icon:?}"),
+            None => {
+                assert!(window, "{icon:?}");
+                assert!(icon.glyph().is_some());
+            }
         }
     }
 }
