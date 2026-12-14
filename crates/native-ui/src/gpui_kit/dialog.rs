@@ -25,7 +25,7 @@ pub struct Dialog {
     title: SharedString,
     text: Option<SharedString>,
     error: Option<SharedString>,
-    confirm: SharedString,
+    confirm: Option<SharedString>,
     cancel: SharedString,
     destructive: bool,
     busy: bool,
@@ -46,13 +46,26 @@ impl Dialog {
             title: title.into(),
             text: None,
             error: None,
-            confirm: confirm.into(),
+            confirm: Some(confirm.into()),
             cancel: "Отмена".into(),
             destructive: false,
             busy: false,
             on_confirm: None,
             on_cancel: None,
         }
+    }
+
+    /// A message with nothing to decide: one button, `close`, which Enter and Esc press.
+    /// Its handler is [`on_cancel`](Self::on_cancel).
+    pub fn notice(
+        id: impl Into<ElementId>,
+        title: impl Into<SharedString>,
+        close: impl Into<SharedString>,
+    ) -> Self {
+        let mut dialog = Self::new(id, title, "");
+        dialog.confirm = None;
+        dialog.cancel = close.into();
+        dialog
     }
 
     /// What will happen and whether it can be undone.
@@ -110,7 +123,10 @@ impl RenderOnce for Dialog {
             (s.stops.clone(), s.taken, s.restore.clone())
         };
         if !taken {
-            window.focus(&stops[if self.destructive { 0 } else { 1 }], cx);
+            window.focus(
+                &stops[usize::from(!self.destructive && self.confirm.is_some())],
+                cx,
+            );
             state.update(cx, |s, _| s.taken = true);
         }
         let ring = window.last_input_was_keyboard();
@@ -156,9 +172,14 @@ impl RenderOnce for Dialog {
             .when(narrow, |s| s.flex_col_reverse())
             .when(!narrow, |s| s.justify_end())
             .child(button(0, self.cancel.clone(), cancel.clone()))
-            .child(button(1, self.confirm.clone(), confirm.clone()));
+            .children(
+                self.confirm
+                    .clone()
+                    .map(|label| button(1, label, confirm.clone())),
+            );
 
         let key_stops = stops.clone();
+        let two = self.confirm.is_some();
         let panel = div()
             .id(self.id)
             .occlude()
@@ -180,7 +201,7 @@ impl RenderOnce for Dialog {
                 cx.stop_propagation();
                 match event.keystroke.key.as_str() {
                     "escape" => cancel(&ClickEvent::default(), window, cx),
-                    "tab" | "left" | "right" => {
+                    "tab" | "left" | "right" if two => {
                         let at = usize::from(key_stops[0].is_focused(window));
                         window.focus(&key_stops[at], cx);
                     }
