@@ -539,7 +539,12 @@ impl RenderOnce for List {
                                 if index < len {
                                     item(index, window, cx).into_any_element()
                                 } else {
-                                    div().flex_1().min_w_0().into_any_element()
+                                    // Padded like a tile, so that it takes the same share.
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .px(dip(m.gap_md))
+                                        .into_any_element()
                                 }
                             }))
                             .into_any_element()

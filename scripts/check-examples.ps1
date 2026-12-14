@@ -150,13 +150,29 @@ try {
     $null = Save-Frame 'browse-light-narrow'
     Send-Key $VK.F3
     $null = Save-Frame 'browse-light-tiles-narrow'
-    [void][Shot]::MoveWindow($handle, $rect.Left, $rect.Top, 1100, 640, $true)
+    [void][Shot]::MoveWindow($handle, 8, 8, 1000, 640, $true)
     Send-Click 500 200
     Send-Key $VK.Right
     Send-Key $VK.Down
     $null = Save-Frame 'browse-light-tiles'
     Send-Key $VK.F2
     $null = Save-Frame 'browse-dark-tiles'
+    # The profile is changed while the program runs: accent, material, density.
+    [void][Shot]::MoveWindow($handle, 8, 8, 936, 628, $true)
+    Send-Click 100 -60
+    $null = Save-Frame 'browse-profile-graphite'
+    Send-Click 608 353
+    $null = Save-Frame 'browse-profile-green'
+    Send-Click 710 353
+    $null = Save-Frame 'browse-profile-orange'
+    Send-Click 814 353
+    $null = Save-Frame 'browse-profile-rose'
+    Send-Click 690 442
+    $null = Save-Frame 'browse-profile-solid'
+    Send-Click 877 532
+    $null = Save-Frame 'browse-profile-compact'
+    Send-Click 28 106
+    $null = Save-Frame 'browse-profile-compact-tiles'
 } finally { Stop-Example }
 
 Start-Example 'browse' 'theme=dark;accent=green;density=compact;material=solid'
