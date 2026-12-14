@@ -1,4 +1,5 @@
-//! The installer window. Work runs on a thread; the window only shows its state.
+//! The installer window on `native-ui` 1.0 (`Frame`, `open_window`, Design controls).
+//! Work runs on a background thread; the window only renders its current state.
 
 use crate::{
     Manifest, Package,
@@ -6,8 +7,11 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 use native_ui::{
-    ButtonKind, ColorScheme, Profile,
-    gpui_kit::{Button, NativeTheme, Progress, gpui_rgb, init, mark},
+    ButtonKind, ColorScheme, Icon, Profile,
+    gpui_kit::{
+        Banner, Button, Frame, NativeTheme, Progress, SettingsGroup, SettingsRow, WindowSpec, dip,
+        gpui_rgb, icon_in, init, open_window,
+    },
 };
 use std::{
     path::PathBuf,
@@ -41,7 +45,6 @@ struct Setup {
     /// The update has already started the application again.
     restarted: Arc<AtomicBool>,
     focus: FocusHandle,
-    _appearance: Subscription,
 }
 
 impl Setup {
@@ -133,23 +136,17 @@ impl Setup {
         }
     }
 
-    fn detail(&self) -> String {
+    fn version_line(&self) -> String {
         let m = &self.manifest;
         match (&self.stage, self.mode) {
-            (Stage::Failed(error), _) => error.clone(),
-            (Stage::Done, Mode::Install) => format!("Версия {}", m.version),
-            (Stage::Done, Mode::Uninstall) => "Настройки и данные остались на компьютере.".into(),
-            (_, Mode::Uninstall) => {
-                format!(
-                    "Версия {}. Настройки и данные останутся на компьютере.",
-                    m.version
-                )
-            }
+            (Stage::Done, Mode::Install) => format!("Версия {} готова к работе", m.version),
+            (Stage::Done, Mode::Uninstall) => "Настройки и файлы пользователя сохранены".into(),
+            (_, Mode::Uninstall) => format!("Установлена версия {}", m.version),
             (_, Mode::Install) => match &self.previous {
                 Some(old) if *old == m.version => {
-                    format!("Версия {} уже стоит, файлы заменятся", m.version)
+                    format!("Версия {} уже установлена — переустановка", m.version)
                 }
-                Some(old) => format!("Версия {old} → {}", m.version),
+                Some(old) => format!("Обновление {old} → {}", m.version),
                 None => format!("Версия {}", m.version),
             },
         }
@@ -158,7 +155,7 @@ impl Setup {
     fn status(step: &Step) -> (String, Option<f32>) {
         match step {
             Step::Copying(share) => (
-                format!("Копирование файлов   {:.0} %", share * 100.),
+                format!("Копирование файлов · {:.0} %", share * 100.),
                 Some(share * 0.8),
             ),
             Step::Closing => ("Закрытие работающего приложения".into(), Some(0.82)),
@@ -174,16 +171,14 @@ impl Setup {
         label: impl Into<SharedString>,
         cx: &mut Context<Self>,
         action: fn(&mut Self, &mut Context<Self>),
-    ) -> Div {
-        div().min_w(px(104.)).flex().justify_end().child(
-            Button::new(id, label)
-                .kind(kind)
-                .on_click(cx.listener(move |this, _, _, cx| action(this, cx))),
-        )
+    ) -> Button {
+        Button::new(id, label)
+            .kind(kind)
+            .on_click(cx.listener(move |this, _, _, cx| action(this, cx)))
     }
 }
 
-/// The application's own sign from native. Design, by the last part of its identifier. None for an application Design has no sign for.
+/// The application's own sign from native. Design, by the last part of its identifier.
 fn logo(id: &str, dark: bool) -> Option<Arc<Image>> {
     macro_rules! signs {
         ($($name:literal),*) => {
@@ -215,69 +210,145 @@ impl Render for Setup {
         let theme = NativeTheme::get(cx);
         let c = theme.tokens.colors;
         let m = theme.tokens.metrics;
-        let gap = |v: u16| px(f32::from(v));
+        let ty = theme.tokens.typography;
 
-        let title = div()
-            .flex_1()
-            .min_w_0()
+        let badge = match &self.stage {
+            Stage::Done => Some(icon_in(Icon::Checkmark, c.success, cx)),
+            Stage::Failed(_) => Some(icon_in(Icon::Warning, c.danger, cx)),
+            _ => None,
+        };
+
+        let hero = div()
             .flex()
-            .flex_col()
-            .gap(gap(m.gap_xs))
-            .child(
-                div()
-                    .text_size(px(28.))
-                    .line_height(px(36.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.heading()),
+            .items_center()
+            .gap(dip(m.gap_lg))
+            .children(
+                logo(&self.manifest.id, theme.scheme == ColorScheme::Dark)
+                    .map(|sign| img(sign).flex_shrink_0().size(px(56.))),
             )
             .child(
                 div()
-                    .text_color(gpui_rgb(match self.stage {
-                        Stage::Failed(_) => c.danger,
-                        _ => c.muted,
-                    }))
-                    .child(self.detail()),
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(dip(m.gap_xs))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(dip(m.gap_sm))
+                            .child(
+                                div()
+                                    .text_size(dip(ty.heading_size))
+                                    .line_height(px(f32::from(ty.heading_size) + 8.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(self.heading()),
+                            )
+                            .children(badge),
+                    )
+                    .child(
+                        div()
+                            .text_size(dip(ty.secondary_size))
+                            .text_color(gpui_rgb(c.muted))
+                            .child(self.version_line()),
+                    )
+                    .when(
+                        matches!(self.stage, Stage::Ready)
+                            && self.mode == Mode::Install
+                            && !self.manifest.summary.is_empty(),
+                        |d| {
+                            d.child(
+                                div()
+                                    .pt(dip(m.gap_xs))
+                                    .text_color(gpui_rgb(c.ink))
+                                    .child(self.manifest.summary.clone()),
+                            )
+                        },
+                    ),
             );
+
         let mut body = div()
             .flex_1()
+            .min_h_0()
             .flex()
             .flex_col()
             .justify_center()
-            .gap(gap(m.gap_sm))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(gap(m.gap_lg))
-                    .children(
-                        logo(&self.manifest.id, theme.scheme == ColorScheme::Dark)
-                            .map(|sign| img(sign).flex_shrink_0().size(px(56.))),
-                    )
-                    .child(title),
-            );
-        if matches!(self.stage, Stage::Ready)
-            && self.mode == Mode::Install
-            && !self.manifest.summary.is_empty()
-        {
-            body = body.child(div().pt(gap(m.gap_sm)).child(self.manifest.summary.clone()));
+            .gap(dip(m.gap_lg))
+            .px(dip(m.gap_xl))
+            .py(dip(m.gap_lg))
+            .child(hero);
+
+        match &self.stage {
+            Stage::Ready => {
+                let note = match self.mode {
+                    Mode::Install => "Только для текущего пользователя, без прав администратора",
+                    Mode::Uninstall => "Настройки и данные пользователя останутся на компьютере",
+                };
+                let details = SettingsGroup::new("")
+                    .row(SettingsRow::new("Папка").control(
+                        div()
+                            .max_w(px(300.))
+                            .truncate()
+                            .text_size(dip(ty.secondary_size))
+                            .text_color(gpui_rgb(c.muted))
+                            .child(self.folder.display().to_string()),
+                    ))
+                    .row(SettingsRow::new("Данные").control(
+                        div()
+                            .text_size(dip(ty.secondary_size))
+                            .text_color(gpui_rgb(c.muted))
+                            .child(note),
+                    ));
+                body = body.child(details);
+            }
+            Stage::Working(step) => {
+                let (label, share) = Self::status(step);
+                body = body.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(dip(m.gap_sm))
+                        .p(dip(m.gap_md))
+                        .rounded(dip(m.control_radius))
+                        .bg(gpui_rgb(c.panel))
+                        .border_1()
+                        .border_color(gpui_rgb(c.rule))
+                        .child(
+                            div()
+                                .text_size(dip(ty.secondary_size))
+                                .text_color(gpui_rgb(c.muted))
+                                .child(label),
+                        )
+                        .child(Progress::new(share)),
+                );
+            }
+            Stage::Failed(error) => {
+                body = body.child(Banner::new("setup-error", error.clone()).error());
+            }
+            Stage::Done => {}
         }
 
         let mut footer = div()
             .flex()
             .items_center()
-            .gap(gap(m.gap_sm))
-            .h(gap(m.button_height));
+            .justify_end()
+            .gap(dip(m.gap_sm))
+            .px(dip(m.gap_xl))
+            .py(dip(m.gap_md))
+            .border_t_1()
+            .border_color(gpui_rgb(c.rule))
+            .flex_shrink_0();
+
         match &self.stage {
-            Stage::Working(step) => {
-                let (label, share) = Self::status(step);
-                footer = div()
-                    .flex()
-                    .flex_col()
-                    .justify_end()
-                    .gap(gap(m.gap_sm))
-                    .h(gap(m.button_height))
-                    .child(div().text_color(gpui_rgb(c.muted)).child(label))
-                    .child(Progress::new(share));
+            Stage::Working(_) => {
+                footer = footer.child(
+                    div()
+                        .flex_1()
+                        .text_size(dip(ty.secondary_size))
+                        .text_color(gpui_rgb(c.muted))
+                        .child("Не закрывайте окно до завершения"),
+                );
             }
             Stage::Ready | Stage::Failed(_) => {
                 let failed = matches!(self.stage, Stage::Failed(_));
@@ -288,15 +359,6 @@ impl Render for Setup {
                     _ => "Установить",
                 };
                 footer = footer
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(gap(theme.tokens.typography.secondary_size))
-                            .text_color(gpui_rgb(c.muted))
-                            .child(self.folder.display().to_string()),
-                    )
                     .child(Self::button(
                         "cancel",
                         ButtonKind::Quiet,
@@ -317,7 +379,6 @@ impl Render for Setup {
                     ));
             }
             Stage::Done => {
-                footer = footer.child(div().flex_1());
                 if self.mode == Mode::Install {
                     footer = footer
                         .child(Self::button(
@@ -346,13 +407,11 @@ impl Render for Setup {
             }
         }
 
-        div()
+        let content = div()
+            .id("setup-root")
             .size_full()
             .flex()
             .flex_col()
-            .text_color(gpui_rgb(c.ink))
-            .font_family(theme.tokens.typography.family)
-            .text_size(gap(theme.tokens.typography.body_size))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 match event.keystroke.key.as_str() {
@@ -364,22 +423,14 @@ impl Render for Setup {
                     _ => {}
                 }
             }))
-            .bg(gpui_rgb(c.canvas))
-            .p(gap(m.gap_xl))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(gap(m.gap_sm))
-                    .child(mark(22., cx))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("native."))
-                    .child(div().text_color(gpui_rgb(c.muted)).child(match self.mode {
-                        Mode::Install => "Установка",
-                        Mode::Uninstall => "Удаление",
-                    })),
-            )
             .child(body)
-            .child(footer)
+            .child(footer);
+
+        let section = match self.mode {
+            Mode::Install => format!("Установка · {}", self.manifest.name),
+            Mode::Uninstall => format!("Удаление · {}", self.manifest.name),
+        };
+        Frame::new(section).content(content)
     }
 }
 
@@ -398,28 +449,10 @@ pub fn run(mode: Mode, package: Package, folder: PathBuf) {
     );
     gpui_platform::application().run(move |cx: &mut App| {
         init(Profile::DEFAULT, cx);
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit();
-            }
-        })
-        .detach();
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(560.), px(340.)),
-                cx,
-            ))),
-            window_min_size: Some(size(px(560.), px(340.))),
-            is_resizable: false,
-            titlebar: Some(TitlebarOptions {
-                title: Some(title.into()),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let opened = cx.open_window(options, move |window, cx| {
-            cx.new(|cx| {
+        open_window(
+            WindowSpec::new(title, 560., 380.).min_size(520., 340.),
+            cx,
+            move |window, cx| {
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
                 // Closing in the middle would leave the application half replaced.
@@ -437,21 +470,8 @@ pub fn run(mode: Mode, package: Package, folder: PathBuf) {
                     package: Some(package),
                     restarted: Arc::default(),
                     focus,
-                    _appearance: cx.observe_window_appearance(window, |_, window, cx| {
-                        NativeTheme::system_changed(window.appearance(), cx)
-                    }),
                 }
-            })
-        });
-        cx.spawn(async move |cx| match opened.await {
-            Ok(handle) => cx.update(|app| {
-                let _ = handle.update(app, |_, window, _| window.activate_window());
-            }),
-            Err(error) => {
-                eprintln!("native-setup: {error:#}");
-                cx.update(|app| app.quit());
-            }
-        })
-        .detach();
+            },
+        );
     });
 }
