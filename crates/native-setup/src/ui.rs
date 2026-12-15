@@ -9,8 +9,8 @@ use gpui::{prelude::*, *};
 use native_ui::{
     ButtonKind, ColorScheme, Icon, Profile,
     gpui_kit::{
-        Banner, Button, Frame, NativeTheme, Progress, WindowSpec, dip, gpui_rgb, icon_in, init,
-        open_window,
+        Banner, Button, Frame, NativeTheme, Progress, Scroll, WindowSpec, dip, gpui_rgb, icon_in,
+        init, open_window,
     },
 };
 use std::{
@@ -269,14 +269,12 @@ impl Render for Setup {
             );
 
         let mut body = div()
-            .flex_1()
-            .min_h_0()
+            .w_full()
             .flex()
             .flex_col()
-            .justify_center()
             .gap(dip(m.gap_md))
             .px(dip(m.gap_xl))
-            .py(dip(m.gap_md))
+            .py(dip(m.gap_lg))
             .child(hero);
 
         match &self.stage {
@@ -441,7 +439,14 @@ impl Render for Setup {
                     _ => {}
                 }
             }))
-            .child(body)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(Scroll::new("setup-body").child(body)),
+            )
             .child(footer);
 
         let section = match self.mode {
