@@ -318,12 +318,26 @@ pub fn uninstall(
             manifest.name
         ));
     }
-    // After the wait: a removal that stops there leaves the application registered.
+    // The main program is still available to restore its OS integrations. Treat that
+    // hook as a prerequisite, before any best-effort undo or SDK-owned removal.
+    if !manifest.unregister.is_empty() {
+        if !exe.is_file() {
+            return Err(format!(
+                "Восстанови {} установщиком и повтори удаление.",
+                manifest.name
+            ));
+        }
+        if !run(&exe, &manifest.unregister) {
+            return Err(format!(
+                "Не удалось отключить интеграции {}. Установщик не удалил файлы. Повтори удаление.",
+                manifest.name
+            ));
+        }
+    }
     if exe.is_file() {
         for command in manifest.commands.iter().rev() {
             let _ = run(&exe, &command.undo);
         }
-        let _ = run(&exe, &manifest.unregister);
     }
     progress(Step::Removing);
     if exe.is_file() && replace(&exe, &exe.with_extension("exe.removed")).is_err() {
