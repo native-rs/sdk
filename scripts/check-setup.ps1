@@ -1,4 +1,7 @@
 ﻿# Packs a sample application with native-setup, then installs, updates and removes it.
+# On a physical Windows 11 desktop, -VerifyRenderedCorners instead captures and
+# closes the sample confirmation without installing. Build the same fixtures as CI.
+param([switch]$VerifyRenderedCorners)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type -TypeDefinition @'
@@ -11,6 +14,10 @@ public static class SetupTest {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
+    public static extern int ReadDwmInt(IntPtr h, uint attr, out int value, uint size);
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
+    public static extern int ReadDwmFrame(IntPtr h, uint attr, out Rect bounds, uint size);
     [DllImport("user32.dll")] public static extern bool RedrawWindow(IntPtr h, IntPtr rect, IntPtr region, uint flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadLibraryExW(string file, IntPtr reserved, uint flags);
     [DllImport("kernel32.dll")] public static extern IntPtr FindResourceW(IntPtr module, IntPtr name, IntPtr type);
@@ -49,7 +56,8 @@ public static class SetupTest {
 '@
 [void][SetupTest]::SetProcessDPIAware()
 $previews = New-Item -ItemType Directory -Force previews
-$work = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'native-setup-check')
+$tempRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+$work = New-Item -ItemType Directory -Force (Join-Path $tempRoot 'native-setup-check')
 $tool = Resolve-Path 'target/debug/native-setup.exe'
 if (![SetupTest]::HasIcon($tool.Path)) { throw 'native-setup.exe carries no icon' }
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\native.SetupCheck'
@@ -153,6 +161,18 @@ function Assert-PaintedText($Window, [Drawing.Bitmap]$Bitmap, [SetupTest+Rect]$C
     }
     throw "Text control $Id contains '$Expected' but no visible ink: $ink pixels in $inkRows rows"
 }
+function Assert-CornerPreference([IntPtr]$Window) {
+    [int]$preference = -1
+    $hr = [SetupTest]::ReadDwmInt($Window, 33, [ref]$preference, 4) # DWMWA_WINDOW_CORNER_PREFERENCE
+    if ($hr -eq 0) {
+        if ($preference -ne 3) { throw "DWM preference $preference; expected DWMWCP_ROUNDSMALL (3)." }
+        Write-Host 'DWM small corner preference verified on the live window; this alone does not verify rendered corners.'
+    } elseif (!$VerifyRenderedCorners -and $hr -eq -2147024809) { # E_INVALIDARG: old/unsupported DWM
+        Write-Host 'DWM corner preference unavailable on this system. Rendered corners not verified.'
+    } else {
+        throw ('Could not read the DWM corner preference (HRESULT 0x{0:X8}).' -f $hr)
+    }
+}
 function Save-Capture($Process, [string]$Name, [string]$ExpectedHeading, [string]$ExpectedVersion) {
     $handle = $Process.MainWindowHandle
     [void][SetupTest]::SetForegroundWindow($handle)
@@ -166,6 +186,7 @@ function Save-Capture($Process, [string]$Name, [string]$ExpectedHeading, [string
         $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
         # Keep the failing image as well as successful stages for CI review.
         $bitmap.Save((Join-Path $previews.FullName "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+        Assert-CornerPreference $handle
         $metadata = [ordered]@{
             '111' = $ExpectedHeading
             '120' = 'Издатель'
@@ -186,6 +207,43 @@ function Save-Capture($Process, [string]$Name, [string]$ExpectedHeading, [string
         }
         Write-Host "${Name}: heading, details, publisher, version and source visibly rendered at $([SetupTest]::GetDpiForWindow($handle)) DPI."
     } finally { $graphics.Dispose(); $bitmap.Dispose() }
+}
+
+function Assert-RoundedShape([int]$Width, [int]$Height, [int]$Inset, [scriptblock]$ReadPixel) {
+    # A magenta backing remains unmistakable even through the compositor's shadow.
+    $backing = { param($color) ($color.R - $color.G -gt 40) -and ($color.B - $color.G -gt 35) }
+    $right = $Width - 1
+    $bottom = $Height - 1
+    foreach ($corner in @(@(0, 0, 1, 1), @($right, 0, -1, 1), @(0, $bottom, 1, -1), @($right, $bottom, -1, -1))) {
+        $x, $y, $dx, $dy = $corner
+        if (!(& $backing (& $ReadPixel ($x - 3*$dx) ($y - 3*$dy)))) { throw 'The test backing was not visible outside the frame.' }
+        $cut = 0
+        foreach ($pt in @(@(0,0), @(1,0), @(0,1), @(1,1))) {
+            if (& $backing (& $ReadPixel ($x + $pt[0]*$dx) ($y + $pt[1]*$dy))) { $cut++ }
+        }
+        if ($cut -lt 2 -or (& $backing (& $ReadPixel ($x + $Inset*$dx) ($y + 1*$dy))) -or
+            (& $backing (& $ReadPixel ($x + 1*$dx) ($y + $Inset*$dy)))) {
+            throw "Expected a bounded rounded cutout at DWM frame corner ($x,$y); this is not proved in a VM."
+        }
+    }
+}
+function Assert-RenderedCorners($Process) {
+    $h = $Process.MainWindowHandle
+    $frame = New-Object SetupTest+Rect
+    if ([SetupTest]::ReadDwmFrame($h, 9, [ref]$frame, 16) -ne 0) { throw 'No physical DWM frame bounds.' }
+    $w = $frame.Right - $frame.Left
+    $height = $frame.Bottom - $frame.Top
+    if ($w -lt 100 -or $height -lt 100) { throw 'Invalid installer frame bounds.' }
+    $inset = [int][Math]::Ceiling(8 * [SetupTest]::GetDpiForWindow($h) / 96.0)
+    $margin = 6
+    $pixels = New-Object Drawing.Bitmap(($w + 2*$margin), ($height + 2*$margin))
+    $dc = [Drawing.Graphics]::FromImage($pixels)
+    try {
+        $dc.CopyFromScreen(($frame.Left - $margin), ($frame.Top - $margin), 0, 0, $pixels.Size)
+        $pixels.Save((Join-Path $previews.FullName 'setup-physical-dwm-corners.png'), [Drawing.Imaging.ImageFormat]::Png)
+        Assert-RoundedShape $w $height $inset { param($x, $y) $pixels.GetPixel($x + $margin, $y + $margin) }
+        Write-Host "Rendered small-radius frame cutouts verified on all four corners at $([SetupTest]::GetDpiForWindow($h)) DPI."
+    } finally { $dc.Dispose(); $pixels.Dispose() }
 }
 function Text-Of($Process, [int]$Control) {
     [SetupTest]::Text([SetupTest]::GetDlgItem($Process.MainWindowHandle, $Control))
@@ -212,6 +270,28 @@ function Save-Window([string]$File, [string]$Name, [string]$Heading, [string]$Ve
 }
 
 $first = New-Setup '1.0.0' @('old.txt', 'licenses\a.txt')
+if ($VerifyRenderedCorners) {
+    $paper = New-Object System.Windows.Forms.Form
+    $sample = $null
+    try {
+        $paper.ShowInTaskbar = $false
+        $paper.FormBorderStyle = 'None'
+        $paper.StartPosition = 'Manual'
+        $paper.Bounds = [Windows.Forms.Screen]::FromPoint([Windows.Forms.Cursor]::Position).Bounds
+        $paper.BackColor = [Drawing.Color]::FromArgb(246, 30, 192)
+        $paper.Show()
+        [Windows.Forms.Application]::DoEvents()
+        $sample = Open-Window $first
+        Start-Sleep -Milliseconds 350
+        Save-Capture $sample 'setup-physical-window' 'Установить Проверка?' '1.0.0'
+        Assert-RenderedCorners $sample
+        Close-Cleanly $sample
+    } finally {
+        if ($sample -and !$sample.HasExited) { Stop-Process -Id $sample.Id -Force }
+        $paper.Dispose()
+    }
+    return
+}
 $second = New-Setup '1.1.0' @('licenses\a.txt', 'new.txt')
 $third = New-Setup '1.2.0' @('licenses\a.txt', 'new.txt')
 

@@ -509,7 +509,8 @@ impl Ui {
     fn set_colors(&self, hwnd: HWND) {
         let new = Colors::new();
         let dark: i32 = new.dark.into();
-        let corner = DWMWCP_ROUND;
+        // Let Windows draw the small-radius frame; a window region would disable its rounding.
+        let corner = DWMWCP_ROUNDSMALL;
         let bar = control(hwnd, PROGRESS);
         unsafe {
             DwmSetWindowAttribute(
