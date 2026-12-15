@@ -34,6 +34,8 @@ jobs:
         run: |
           cargo +1.100.1 build -p native-setup --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo +1.100.1 build -p native-setup --locked --example unregister_fixture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/check-setup.ps1
       - if: runner.os == 'Windows'
         name: Build a new component from README in an empty project against this revision

@@ -111,7 +111,9 @@ fn setup(arguments: &[String]) -> i32 {
         } else {
             ui::run(ui::Mode::Uninstall, package, folder.clone(), false)
         };
-        let removed = install::installed_version(&manifest).is_none();
+        // A failed cleanup hook may leave a partially changed or already missing ARP
+        // entry. Retain the installed uninstaller so the owner can try again.
+        let removed = code == 0 && install::installed_version(&manifest).is_none();
         install::clean_up_later(&own, &folder, removed);
         return code;
     }

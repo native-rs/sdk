@@ -54,7 +54,8 @@ pub struct Manifest {
     /// Arguments that register the application after its files are in place.
     #[serde(default)]
     pub register: Vec<String>,
-    /// Arguments that undo the registration before the files are removed.
+    /// Arguments that undo the registration before other uninstall actions. If this
+    /// command is set, removal requires the main program and a successful exit.
     #[serde(default)]
     pub unregister: Vec<String>,
     /// Files of earlier setups to delete from the install folder.

@@ -66,14 +66,15 @@ $sendTo = Join-Path $env:APPDATA 'Microsoft\Windows\SendTo\Проверка ус
 $menu = 'HKCU:\Software\Classes\Directory\Background\shell\native.SetupCheck'
 $link = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\native.\Проверка установки.lnk'
 
-function New-Setup([string]$Version, [string[]]$Extra, [string]$Id = 'native.setupcheck') {
+function New-Setup([string]$Version, [string[]]$Extra, [string]$Id = 'native.setupcheck', [switch]$UnregisterFixture) {
     $payload = Join-Path $work "payload-$Version"
     New-Item -ItemType Directory -Force (Join-Path $payload 'licenses') | Out-Null
-    Copy-Item 'target/debug/examples/template.exe' (Join-Path $payload 'Sample.exe')
+    $app = if ($UnregisterFixture) { 'target/debug/examples/unregister_fixture.exe' } else { 'target/debug/examples/template.exe' }
+    Copy-Item $app (Join-Path $payload 'Sample.exe')
     Set-Content (Join-Path $payload 'settings.txt') $Version
     foreach ($name in $Extra) { Set-Content (Join-Path $payload $name) $Version }
     $manifest = Join-Path $work "manifest-$Id-$Version.json"
-    $json = @{
+    $recipe = @{
         id = $Id; name = 'Проверка'; version = $Version
         summary = 'Пример приложения для проверки установщика native.'
         exe = 'Sample.exe'; dir = 'native\Setup Check'; arp = 'native.SetupCheck'
@@ -82,7 +83,12 @@ function New-Setup([string]$Version, [string[]]$Extra, [string]$Id = 'native.set
         registry = @(@{ key = 'Software\Classes\Directory\Background\shell\native.SetupCheck\command'; value = '"{app}\Sample.exe" "%V"' })
         keys = @('Software\Classes\Directory\Background\shell\native.SetupCheck')
         links = @(@{ place = 'send_to'; name = 'Проверка установки'; arguments = '--send-to' })
-    } | ConvertTo-Json -Depth 4
+    }
+    if ($UnregisterFixture) {
+        $recipe.unregister = @('--unregister-sample')
+        $recipe.commands = @(@{ run = @('--register-sample'); undo = @('--undo-sample') })
+    }
+    $json = $recipe | ConvertTo-Json -Depth 4
     [IO.File]::WriteAllText($manifest, $json, (New-Object Text.UTF8Encoding $false))
     $out = Join-Path $work "Check-Setup-$Id-$Version.exe"
     & $tool pack --manifest $manifest --payload $payload --out $out --level 1 | Out-Host
@@ -90,12 +96,12 @@ function New-Setup([string]$Version, [string[]]$Extra, [string]$Id = 'native.set
     if ($LASTEXITCODE) { throw "pack failed: $LASTEXITCODE" }
     $out
 }
-function Invoke-Wait([string]$File, [string[]]$Arguments) {
+function Invoke-Wait([string]$File, [string[]]$Arguments, [int]$ExpectedExit = 0) {
     # -Wait would also wait for the application that the setup starts again.
     $p = Start-Process $File -ArgumentList $Arguments -PassThru
     $null = $p.Handle
     if (!$p.WaitForExit(120000)) { $p.Kill(); throw "$File $Arguments did not finish" }
-    if ($p.ExitCode) { throw "$File $Arguments exited with $($p.ExitCode)" }
+    if ($p.ExitCode -ne $ExpectedExit) { throw "$File $Arguments exited with $($p.ExitCode) (expected $ExpectedExit)" }
 }
 function Wait-For([scriptblock]$Condition, [string]$Failure, [int]$Attempts = 140) {
     for ($i = 0; $i -lt $Attempts; $i++) {
@@ -395,4 +401,60 @@ if ((Get-Content (Join-Path $target 'settings.txt')) -ne 'changed') { throw 'The
 if (Test-Path -LiteralPath $link) { throw 'The Start menu link stayed' }
 if (Test-Path -LiteralPath $sendTo) { throw 'The Send to link stayed' }
 if (Test-Path $menu) { throw 'The folder menu command stayed' }
-Write-Host 'native-setup: interactive cancel, failure/retry, install, update and explicit launch; silent install, running-app update and removal work.'
+
+# Real payload command returns 42 until a fixture file allows it to finish. Both
+# quiet and visible uninstall must leave the installation intact and not start undo.
+Write-Host 'Checking that failed unregister retains the installed application'
+$gated = New-Setup '1.3.0' @('guarded.txt', 'licenses\a.txt') -UnregisterFixture
+Invoke-Wait $gated @('/silent')
+$sample = Join-Path $target 'Sample.exe'
+$permit = Join-Path $target 'allow-unregister'
+$trace = Join-Path $target 'uninstall-actions.txt'
+$protected = @($sample, $own, $link, $sendTo, (Join-Path $target 'guarded.txt'), (Join-Path $target 'licenses\a.txt'))
+$hashes = @(foreach ($path in $protected) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash })
+function Assert-Retained {
+    for ($i = 0; $i -lt $protected.Count; $i++) {
+        if (!(Test-Path -LiteralPath $protected[$i] -PathType Leaf) -or
+            (Get-FileHash -LiteralPath $protected[$i] -Algorithm SHA256).Hash -cne $hashes[$i]) {
+            throw "Failed unregister removed or changed $($protected[$i])"
+        }
+    }
+    if ((Get-ItemProperty $key).DisplayVersion -cne '1.3.0' -or
+        (Get-ItemProperty "$menu\command").'(default)' -cne "`"$target\Sample.exe`" `"%V`"") {
+        throw 'Failed unregister changed the Installed apps entry or SDK-owned menu registration'
+    }
+}
+Rename-Item -LiteralPath $sample -NewName 'Sample.fixture'
+try {
+    Invoke-Wait $own @('/silent') 1
+} finally {
+    Rename-Item -LiteralPath (Join-Path $target 'Sample.fixture') -NewName 'Sample.exe'
+}
+if (Test-Path -LiteralPath $trace) { throw 'A hook ran while its executable was missing' }
+Assert-Retained
+Invoke-Wait $own @('/silent') 1
+Assert-Retained
+if ((Get-Content -LiteralPath $trace) -join ',' -cne 'unregister') { throw 'Quiet uninstall did not stop at the failed hook' }
+
+$uninstall = Open-Window $own 'relay'
+try {
+    Click-Control $uninstall 1
+    Wait-For { (Text-Of $uninstall 1) -ceq 'Повторить' } 'Failed unregister did not show Retry'
+    Save-Capture $uninstall 'setup-unregister-failure' 'Не удалось удалить' '1.3.0'
+    Assert-Retained
+    if ((Get-Content -LiteralPath $trace) -join ',' -cne 'unregister,unregister') { throw 'An undo ran before successful unregister' }
+    Set-Content -LiteralPath $permit -Value 'retry allowed'
+    Click-Control $uninstall 1
+    Wait-For { (Text-Of $uninstall 111) -ceq 'Готово' } 'Retry did not complete uninstall'
+    if ((Get-Content -LiteralPath $trace) -join ',' -cne 'unregister,unregister,unregister,undo') { throw 'Retry did not unregister and then undo' }
+    if ((Get-Content -LiteralPath (Join-Path $target 'settings.txt')) -cne 'changed') { throw 'Retry did not keep settings' }
+    Close-Cleanly $uninstall
+    Wait-For { !(Test-Path -LiteralPath $own) } 'The completed uninstaller did not clean up'
+    foreach ($path in ($protected + @($key, $menu))) {
+        if (Test-Path -LiteralPath $path) { throw "Retry left $path behind" }
+    }
+} finally {
+    if (!$uninstall.HasExited) { Stop-Process -Id $uninstall.Id -Force }
+    Remove-Item -LiteralPath $permit, $trace -Force -ErrorAction SilentlyContinue
+}
+Write-Host 'native-setup: interactive cancel, failure/retry, install, update and explicit launch; silent install, running-app update, removal and fail-closed unregister work.'
