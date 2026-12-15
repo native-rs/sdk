@@ -2910,15 +2910,12 @@ dependencies = [
 name = "native-setup"
 version = "0.1.0"
 dependencies = [
- "async-channel",
- "gpui",
- "gpui_platform",
- "native-ui",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "windows 0.61.3",
+ "windows-sys 0.61.2",
  "zstd",
 ]
 

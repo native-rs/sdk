@@ -78,8 +78,15 @@ fn setup(arguments: &[String]) -> i32 {
     let Ok(own) = std::env::current_exe() else {
         return 2;
     };
-    let Ok(Some(mut package)) = Package::open(&own) else {
-        return 2;
+    let mut package = match Package::open(&own) {
+        Ok(Some(package)) => package,
+        Ok(None) => return 2,
+        Err(_) => {
+            if !silent {
+                ui::damaged_package();
+            }
+            return 2;
+        }
     };
     let manifest = package.manifest.clone();
 
@@ -102,8 +109,7 @@ fn setup(arguments: &[String]) -> i32 {
                 }
             }
         } else {
-            ui::run(ui::Mode::Uninstall, package, folder.clone());
-            0
+            ui::run(ui::Mode::Uninstall, package, folder.clone(), false)
         };
         let removed = install::installed_version(&manifest).is_none();
         install::clean_up_later(&own, &folder, removed);
@@ -125,6 +131,5 @@ fn setup(arguments: &[String]) -> i32 {
             }
         };
     }
-    ui::run(ui::Mode::Install, package, folder);
-    0
+    ui::run(ui::Mode::Install, package, folder, flag("/launch"))
 }
