@@ -9,8 +9,8 @@ use gpui::{prelude::*, *};
 use native_ui::{
     ButtonKind, ColorScheme, Icon, Profile,
     gpui_kit::{
-        Banner, Button, Frame, NativeTheme, Progress, SettingsGroup, SettingsRow, WindowSpec, dip,
-        gpui_rgb, icon_in, init, open_window,
+        Banner, Button, Frame, NativeTheme, Progress, WindowSpec, dip, gpui_rgb, icon_in, init,
+        open_window,
     },
 };
 use std::{
@@ -274,9 +274,9 @@ impl Render for Setup {
             .flex()
             .flex_col()
             .justify_center()
-            .gap(dip(m.gap_lg))
+            .gap(dip(m.gap_md))
             .px(dip(m.gap_xl))
-            .py(dip(m.gap_lg))
+            .py(dip(m.gap_md))
             .child(hero);
 
         match &self.stage {
@@ -285,25 +285,39 @@ impl Render for Setup {
                     Mode::Install => "Только для текущего пользователя, без прав администратора",
                     Mode::Uninstall => "Настройки и данные пользователя останутся на компьютере",
                 };
-                let details = SettingsGroup::new("")
-                    .row(
-                        SettingsRow::new("Папка").control(
-                            div()
-                                .max_w(px(300.))
-                                .truncate()
-                                .text_size(dip(ty.secondary_size))
-                                .text_color(gpui_rgb(c.muted))
-                                .child(self.folder.display().to_string()),
-                        ),
-                    )
-                    .row(
-                        SettingsRow::new("Данные").control(
+                let detail = |label: &'static str, value: String| {
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .gap(dip(m.nav_item_gap))
+                        .py(dip(m.gap_sm))
+                        .border_b_1()
+                        .border_color(gpui_rgb(c.rule))
+                        .child(
                             div()
                                 .text_size(dip(ty.secondary_size))
+                                .font_weight(FontWeight(f32::from(ty.weight_medium)))
+                                .text_color(gpui_rgb(c.ink))
+                                .child(label),
+                        )
+                        .child(
+                            div()
+                                .w_full()
+                                .min_w_0()
+                                .text_size(dip(ty.secondary_size))
                                 .text_color(gpui_rgb(c.muted))
-                                .child(note),
-                        ),
-                    );
+                                .child(value),
+                        )
+                };
+                let details = div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .border_t_1()
+                    .border_color(gpui_rgb(c.rule))
+                    .child(detail("Папка", self.folder.display().to_string()))
+                    .child(detail("Данные", note.to_owned()));
                 body = body.child(details);
             }
             Stage::Working(step) => {
@@ -454,7 +468,7 @@ pub fn run(mode: Mode, package: Package, folder: PathBuf) {
     gpui_platform::application().run(move |cx: &mut App| {
         init(Profile::DEFAULT, cx);
         open_window(
-            WindowSpec::new(title, 560., 380.).min_size(520., 340.),
+            WindowSpec::new(title, 560., 332.).min_size(520., 312.),
             cx,
             move |window, cx| {
                 let focus = cx.focus_handle();
