@@ -36,7 +36,7 @@
 ```rust
 use native_ui::{Control, Fill, Icon, Interaction, Profile};
 
-let profile = Profile::parse(&stored).unwrap_or_default(); // тема, акцент, плотность, материал
+let profile = Profile::from_stored(&stored); // тема, акцент, плотность, материал
 let theme = profile.theme(system_is_dark);                 // цвета, размеры, типографика, движение
 let paint = theme.paint(Control::Row, Interaction { selected: true, ..Default::default() });
 match paint.fill {                                         // заливка, текст, рамка, кольцо фокуса
@@ -48,7 +48,9 @@ let svg: &[u8] = Icon::Settings.svg();                     // Fluent SVG, кра
 let (tint, opacity) = theme.frame();                       // подложка окна с учётом материала
 ```
 
-`Profile::stored()` и `Profile::parse()` дают устойчивую текстовую запись; старое значение из одной строки `system`, `light` или `dark` тоже читается. Значки файлов, папок и дисков программа запрашивает у Windows Shell.
+`Profile::from_stored()` читает старую тему из одной строки и восстанавливает только неизвестные поля значениями по умолчанию. Для строгой проверки перед сохранением используйте `Profile::parse()`. Сохраняйте профиль через `Profile::stored()`.
+
+В текущей ветке `native_ui::desktop` содержит размеры окон и панелей в DIP из [Design](https://github.com/native-rs/design/blob/main/tokens/desktop.v1.json). Константы генерируются при сборке и доступны без GPUI. Для этой возможности используйте ревизию SDK с модулем desktop. Значки файлов, папок и дисков программа запрашивает у Windows Shell.
 
 ### Готовые компоненты
 
