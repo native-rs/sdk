@@ -10,6 +10,8 @@ public static class SetupTest {
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool RedrawWindow(IntPtr h, IntPtr rect, IntPtr region, uint flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadLibraryExW(string file, IntPtr reserved, uint flags);
     [DllImport("kernel32.dll")] public static extern IntPtr FindResourceW(IntPtr module, IntPtr name, IntPtr type);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
@@ -118,15 +120,71 @@ function Open-Window([string]$File, [string]$Relay) {
         throw
     }
 }
-function Save-Capture($Process, [string]$Name) {
+function Assert-PaintedText($Window, [Drawing.Bitmap]$Bitmap, [SetupTest+Rect]$Crop, [int]$Id, [string]$Expected) {
+    $control = [SetupTest]::GetDlgItem($Window, $Id)
+    if (![SetupTest]::IsWindowVisible($control)) { throw "Text control $Id is hidden: '$Expected'" }
+    $actual = [SetupTest]::Text($control)
+    if (!$actual -or $actual -cne $Expected) { throw "Text control $Id reads '$actual', expected '$Expected'" }
+    $bounds = New-Object SetupTest+Rect
+    if (![SetupTest]::GetWindowRect($control, [ref]$bounds)) { throw "No bounds for text control $Id" }
+    $x1 = $bounds.Left - $Crop.Left
+    $y1 = $bounds.Top - $Crop.Top
+    $x2 = $bounds.Right - $Crop.Left
+    $y2 = $bounds.Bottom - $Crop.Top
+    if ($x1 -lt 0 -or $y1 -lt 0 -or $x2 -gt $Bitmap.Width -or $y2 -gt $Bitmap.Height -or
+        $x2 - $x1 -lt 4 -or $y2 - $y1 -lt 4) { throw "Text control $Id is outside the visible screenshot" }
+
+    # Actual compositor pixels in this HWND only. WM_GETTEXT by itself can
+    # read a hidden child and did not catch the all-white V3 header. Contrast
+    # against the control's paper works also on dark and high-contrast themes.
+    $paper = $Bitmap.GetPixel($x2 - 2, $y2 - 2)
+    $ink = 0
+    $inkRows = 0
+    for ($y = $y1 + 1; $y -lt $y2 - 1; $y++) {
+        $rowInk = 0
+        for ($x = $x1 + 1; $x -lt $x2 - 1; $x++) {
+            $c = $Bitmap.GetPixel($x, $y)
+            if (([Math]::Abs($c.R - $paper.R) + [Math]::Abs($c.G - $paper.G) + [Math]::Abs($c.B - $paper.B)) -ge 96) {
+                $rowInk++
+            }
+        }
+        if ($rowInk) { $inkRows++; $ink += $rowInk }
+        if ($ink -ge 12 -and $inkRows -ge 3) { return $bounds }
+    }
+    throw "Text control $Id contains '$Expected' but no visible ink: $ink pixels in $inkRows rows"
+}
+function Save-Capture($Process, [string]$Name, [string]$ExpectedHeading, [string]$ExpectedVersion) {
     $handle = $Process.MainWindowHandle
+    [void][SetupTest]::SetForegroundWindow($handle)
+    # Force paint on the real HWND and every child before sampling the desktop.
+    [void][SetupTest]::RedrawWindow($handle, [IntPtr]::Zero, [IntPtr]::Zero, 0x181)
     $rect = New-Object SetupTest+Rect
     if (![SetupTest]::GetWindowRect($handle, [ref]$rect)) { throw 'No bounds' }
     $bitmap = New-Object System.Drawing.Bitmap(($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top))
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
     try {
         $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
+        # Keep the failing image as well as successful stages for CI review.
         $bitmap.Save((Join-Path $previews.FullName "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+        $metadata = [ordered]@{
+            '111' = $ExpectedHeading
+            '120' = 'Издатель'
+            '123' = 'native. (подпись не проверена)'
+            '124' = 'Версия'
+            '121' = $ExpectedVersion
+            '125' = 'Источник'
+            '126' = 'Локальный файл (.exe)'
+        }
+        foreach ($item in $metadata.GetEnumerator()) {
+            $null = Assert-PaintedText $handle $bitmap $rect ([int]$item.Key) $item.Value
+        }
+        $detail = Assert-PaintedText $handle $bitmap $rect 112 (Text-Of $Process 112)
+        $note = Text-Of $Process 113
+        if ($note) {
+            $subdetail = Assert-PaintedText $handle $bitmap $rect 113 $note
+            if ($detail.Bottom -gt $subdetail.Top) { throw 'Detail and note overlap on-screen' }
+        }
+        Write-Host "${Name}: heading, details, publisher, version and source visibly rendered at $([SetupTest]::GetDpiForWindow($handle)) DPI."
     } finally { $graphics.Dispose(); $bitmap.Dispose() }
 }
 function Text-Of($Process, [int]$Control) {
@@ -142,11 +200,11 @@ function Close-Cleanly($Process, [int]$ExpectedExit = 0) {
     if (!$Process.WaitForExit(6000)) { throw 'Cancel/Close did not close the window' }
     if ($Process.ExitCode -ne $ExpectedExit) { throw "Unexpected exit $($Process.ExitCode)" }
 }
-function Save-Window([string]$File, [string]$Name, [string]$Relay) {
+function Save-Window([string]$File, [string]$Name, [string]$Heading, [string]$Version, [string]$Relay) {
     $process = Open-Window $File $Relay
     try {
         Start-Sleep -Milliseconds 350
-        Save-Capture $process $Name
+        Save-Capture $process $Name $Heading $Version
         Close-Cleanly $process
     } finally {
         if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
@@ -157,10 +215,10 @@ $first = New-Setup '1.0.0' @('old.txt', 'licenses\a.txt')
 $second = New-Setup '1.1.0' @('licenses\a.txt', 'new.txt')
 $third = New-Setup '1.2.0' @('licenses\a.txt', 'new.txt')
 
-Save-Window $first 'setup-install'
+Save-Window $first 'setup-install' 'Установить Проверка?' '1.0.0'
 if (Test-Path $key) { throw 'Opening/cancelling the window must not install anything' }
 # An application that native. Design has a sign for shows the bare glyph.
-Save-Window (New-Setup '1.0.0' @() 'native.flow') 'setup-sign'
+Save-Window (New-Setup '1.0.0' @() 'native.flow') 'setup-sign' 'Установить Проверка?' '1.0.0'
 
 # A real disk failure before extraction, followed by a retry in the SAME EXE/window.
 # Preserve the temp fixture and the installer version; only remove its blocking file.
@@ -174,13 +232,13 @@ try {
     Wait-For { (Text-Of $interactive 1) -eq 'Повторить' } 'Actual install failure was not presented with Retry'
     if ((Text-Of $interactive 111) -ne 'Не удалось установить') { throw 'Failure was not presented as failure' }
     if (Test-Path $key) { throw 'A failed install was registered' }
-    Save-Capture $interactive 'setup-failure'
+    Save-Capture $interactive 'setup-failure' 'Не удалось установить' '1.0.0'
     Remove-Item -LiteralPath $target
     Click-Control $interactive 1
     Wait-For { (Text-Of $interactive 111) -eq 'Готово' } 'Retry did not finish'
     if ((Get-ItemProperty $key).DisplayVersion -ne '1.0.0') { throw 'Retry did not really install 1.0.0' }
     if (Get-Process Sample -ErrorAction SilentlyContinue) { throw 'Installer opened app without consent' }
-    Save-Capture $interactive 'setup-done'
+    Save-Capture $interactive 'setup-done' 'Готово' '1.0.0'
     Close-Cleanly $interactive
 } finally {
     if (!$interactive.HasExited) { Stop-Process -Id $interactive.Id -Force }
@@ -204,7 +262,7 @@ Set-Content (Join-Path $target 'settings.txt') 'changed'
 # Update while the application is running: the setup closes it and starts it again.
 $running = Start-Process (Join-Path $target 'Sample.exe') -PassThru
 Start-Sleep -Seconds 3
-Save-Window $second 'setup-update'
+Save-Window $second 'setup-update' 'Обновить Проверка?' '1.0.0 → 1.1.0'
 Write-Host 'Updating to 1.1.0'
 Invoke-Wait $second @('/silent')
 if (!$running.WaitForExit(1000)) { throw 'The running application was not closed' }
@@ -240,7 +298,7 @@ try {
     Get-Process Sample -ErrorAction SilentlyContinue | Stop-Process -Force
 }
 
-Save-Window (Join-Path $target 'Uninstall.exe') 'setup-uninstall' 'native-uninstall-*'
+Save-Window (Join-Path $target 'Uninstall.exe') 'setup-uninstall' 'Удалить Проверка?' '1.2.0' 'native-uninstall-*'
 Start-Sleep -Seconds 1
 if (!(Test-Path $key)) { throw 'Opening the uninstall window must not remove anything' }
 

@@ -51,6 +51,11 @@ const BST_CHECKED: usize = 1;
 // Static styles are defined in the Win32 SDK, but not exported in windows-sys.
 const SS_NOPREFIX: WINDOW_STYLE = 0x0080;
 const SS_ENDELLIPSIS: WINDOW_STYLE = 0x4000;
+// These controls never depend on the execution stage. WS_CHILD alone is hidden.
+const FIXED_TEXT: WINDOW_STYLE = WS_VISIBLE | SS_NOPREFIX;
+const DETAIL_TOP: i32 = 142;
+const SUBDETAIL_TOP: i32 = 175;
+const ERROR_DETAIL_BOTTOM: i32 = 193;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -133,14 +138,29 @@ impl Ui {
         let footer = height - scale(FOOTER);
         let set = |id, x, y, w: i32, h| place(hwnd, id, x, y, w.max(1), h);
         let text_width = (width - scale(48)).max(1);
-        set(HEADING, scale(24), scale(15), width - scale(112), scale(39));
+        // The now-visible publisher value must not clip the parent-painted
+        // mark: use the same inset right edge as the heading.
+        let header_right = width - scale(88);
+        set(
+            HEADING,
+            scale(24),
+            scale(15),
+            header_right - scale(24),
+            scale(39),
+        );
         for (row, label, value) in [(0, 120, 123), (1, 124, VERSION), (2, 125, 126)] {
             let y = scale(63 + 21 * row);
             set(label, scale(24), y, scale(89), scale(20));
-            set(value, scale(117), y, width - scale(170), scale(20));
+            set(value, scale(117), y, header_right - scale(117), scale(20));
         }
-        set(DETAIL, scale(24), scale(142), text_width, scale(51));
-        set(SUBDETAIL, scale(24), scale(175), text_width, scale(25));
+        self.layout_detail(hwnd);
+        set(
+            SUBDETAIL,
+            scale(24),
+            scale(SUBDETAIL_TOP),
+            text_width,
+            scale(25),
+        );
         set(PROGRESS, scale(24), scale(176), text_width, scale(5).max(3));
         set(STATUS, scale(24), footer + scale(21), text_width, scale(20));
         set(
@@ -163,6 +183,27 @@ impl Ui {
             footer + scale(15),
             scale(111),
             scale(34),
+        );
+    }
+
+    fn layout_detail(&self, hwnd: HWND) {
+        let scale = |p| dip(p, self.dpi.get());
+        // Keep ordinary copy above the independent note/progress band even
+        // after DPI rounding. Only an error gets that band's extra space.
+        let bottom = if matches!(self.state.borrow().stage, Stage::Failed(_)) {
+            ERROR_DETAIL_BOTTOM
+        } else {
+            SUBDETAIL_TOP
+        };
+        let width = client(hwnd).right.max(scale(340));
+        let top = scale(DETAIL_TOP);
+        place(
+            hwnd,
+            DETAIL,
+            scale(24),
+            top,
+            width - scale(48),
+            scale(bottom) - top,
         );
     }
 
@@ -275,6 +316,7 @@ impl Ui {
         show(hwnd, SECONDARY, !working);
         show(hwnd, STATUS, working);
         show(hwnd, PROGRESS, working);
+        self.layout_detail(hwnd);
         unsafe {
             EnableMenuItem(
                 GetSystemMenu(hwnd, 0),
@@ -495,19 +537,19 @@ impl Ui {
 
     fn create_controls(&self, hwnd: HWND) -> bool {
         let specs = [
-            (HEADING, w!("Static"), "", SS_ENDELLIPSIS | SS_NOPREFIX),
-            (120, w!("Static"), "Издатель", SS_NOPREFIX),
+            (HEADING, w!("Static"), "", SS_ENDELLIPSIS | FIXED_TEXT),
+            (120, w!("Static"), "Издатель", FIXED_TEXT),
             (
                 123,
                 w!("Static"),
                 "native. (подпись не проверена)",
-                SS_NOPREFIX,
+                FIXED_TEXT,
             ),
-            (124, w!("Static"), "Версия", SS_NOPREFIX),
-            (VERSION, w!("Static"), "", SS_NOPREFIX | SS_ENDELLIPSIS),
-            (125, w!("Static"), "Источник", SS_NOPREFIX),
-            (126, w!("Static"), "Локальный файл (.exe)", SS_NOPREFIX),
-            (DETAIL, w!("Static"), "", SS_NOPREFIX),
+            (124, w!("Static"), "Версия", FIXED_TEXT),
+            (VERSION, w!("Static"), "", FIXED_TEXT | SS_ENDELLIPSIS),
+            (125, w!("Static"), "Источник", FIXED_TEXT),
+            (126, w!("Static"), "Локальный файл (.exe)", FIXED_TEXT),
+            (DETAIL, w!("Static"), "", FIXED_TEXT),
             (SUBDETAIL, w!("Static"), "", SS_NOPREFIX | SS_ENDELLIPSIS),
             (PROGRESS, PROGRESS_CLASSW, "Ход установки", PBS_SMOOTH),
             (
