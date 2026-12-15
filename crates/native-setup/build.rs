@@ -21,6 +21,7 @@ fn resource(kind: u16, id: u16, data: &[u8], out: &mut Vec<u8>) {
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/setup.ico");
+    println!("cargo:rerun-if-changed=assets/setup.manifest");
     let windows = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
     if !windows || env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
         return;
@@ -40,7 +41,9 @@ fn main() {
         group.extend(id.to_le_bytes());
     }
     resource(14, 1, &group, &mut res);
+    resource(24, 1, include_bytes!("assets/setup.manifest"), &mut res);
     let file = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("setup.res");
     fs::write(&file, res).expect("setup.res");
+    println!("cargo:rustc-link-arg-bins=/MANIFEST:NO");
     println!("cargo:rustc-link-arg-bins={}", file.display());
 }

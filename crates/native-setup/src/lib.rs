@@ -20,6 +20,8 @@ use std::{
 #[cfg(windows)]
 pub mod install;
 #[cfg(windows)]
+mod mark;
+#[cfg(windows)]
 pub mod ui;
 #[cfg(windows)]
 mod win;

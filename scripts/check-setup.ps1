@@ -12,6 +12,32 @@ public static class SetupTest {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadLibraryExW(string file, IntPtr reserved, uint flags);
     [DllImport("kernel32.dll")] public static extern IntPtr FindResourceW(IntPtr module, IntPtr name, IntPtr type);
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(
+        IntPtr h, uint msg, IntPtr wp, IntPtr lp, uint flags, uint timeout, out IntPtr result);
+    public static void Click(IntPtr hwnd) {
+        IntPtr result;
+        if (hwnd == IntPtr.Zero || !IsWindowVisible(hwnd) ||
+            SendMessageTimeout(hwnd, 0x00F5, IntPtr.Zero, IntPtr.Zero, 2, 4000, out result) == IntPtr.Zero)
+            throw new InvalidOperationException("The visible button did not respond to BM_CLICK");
+    }
+    public static int Check(IntPtr hwnd) {
+        IntPtr result;
+        if (hwnd == IntPtr.Zero ||
+            SendMessageTimeout(hwnd, 0x00F0, IntPtr.Zero, IntPtr.Zero, 2, 4000, out result) == IntPtr.Zero)
+            throw new InvalidOperationException("The checkbox did not respond to BM_GETCHECK");
+        return result.ToInt32();
+    }
+    public static string Text(IntPtr hwnd) {
+        if (hwnd == IntPtr.Zero) throw new InvalidOperationException("Missing native control");
+        IntPtr result, memory = Marshal.AllocHGlobal(4096);
+        try {
+            if (SendMessageTimeout(hwnd, 0x000D, (IntPtr)2048, memory, 2, 4000, out result) == IntPtr.Zero)
+                throw new InvalidOperationException("The control did not respond to WM_GETTEXT");
+            return Marshal.PtrToStringUni(memory, result.ToInt32());
+        } finally { Marshal.FreeHGlobal(memory); }
+    }
     // The icon group 1 is the one Windows shows for the file and the window.
     public static bool HasIcon(string file) {
         IntPtr module = LoadLibraryExW(file, IntPtr.Zero, 2);
@@ -61,38 +87,67 @@ function Invoke-Wait([string]$File, [string[]]$Arguments) {
     if (!$p.WaitForExit(120000)) { $p.Kill(); throw "$File $Arguments did not finish" }
     if ($p.ExitCode) { throw "$File $Arguments exited with $($p.ExitCode)" }
 }
-function Save-Window([string]$File, [string]$Name, [string]$Relay) {
-    $process = Start-Process $File -PassThru
-    if ($Relay) {
-        # The uninstaller continues from a copy in the temp folder.
-        for ($i = 0; $i -lt 50; $i++) {
-            $copy = Get-Process $Relay -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($copy) { break }
-            Start-Sleep -Milliseconds 200
-        }
-        if (!$copy) { throw 'The uninstaller did not continue from its copy' }
-        $process = $copy
+function Wait-For([scriptblock]$Condition, [string]$Failure, [int]$Attempts = 140) {
+    for ($i = 0; $i -lt $Attempts; $i++) {
+        if (& $Condition) { return }
+        Start-Sleep -Milliseconds 100
     }
+    throw $Failure
+}
+function Open-Window([string]$File, [string]$Relay) {
+    $launcher = Start-Process $File -PassThru
     try {
-        for ($i = 0; $i -lt 150; $i++) {
+        $process = $launcher
+        if ($Relay) {
+            # The uninstaller continues from a copy named after its parent's PID.
+            $processIdName = "native-uninstall-$($launcher.Id)"
+            Wait-For { Get-Process -Name $processIdName -ErrorAction SilentlyContinue } 'No uninstaller copy'
+            $process = Get-Process -Name $processIdName
+        }
+        Wait-For {
             $process.Refresh()
             if ($process.HasExited) { throw "Early exit: $($process.ExitCode)" }
-            if ($process.MainWindowHandle -ne [IntPtr]::Zero) { break }
-            Start-Sleep -Milliseconds 200
-        }
-        $handle = $process.MainWindowHandle
-        if ($handle -eq [IntPtr]::Zero) { throw 'The setup window did not open' }
+            $process.MainWindowHandle -ne [IntPtr]::Zero
+        } 'The setup window did not open'
         if ($process.MainWindowTitle -notlike 'native. / *Проверка') { throw "Title: $($process.MainWindowTitle)" }
-        [void][SetupTest]::SetForegroundWindow($handle)
-        Start-Sleep -Seconds 2
-        $rect = New-Object SetupTest+Rect
-        if (![SetupTest]::GetWindowRect($handle, [ref]$rect)) { throw 'No bounds' }
-        $bitmap = New-Object System.Drawing.Bitmap(($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top))
-        $graphics = [Drawing.Graphics]::FromImage($bitmap)
-        try {
-            $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
-            $bitmap.Save((Join-Path $previews.FullName "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
-        } finally { $graphics.Dispose(); $bitmap.Dispose() }
+        [void][SetupTest]::SetForegroundWindow($process.MainWindowHandle)
+        $process
+    } catch {
+        if (!$launcher.HasExited) { Stop-Process -Id $launcher.Id -Force }
+        if ($process.Id -ne $launcher.Id -and !$process.HasExited) { Stop-Process -Id $process.Id -Force }
+        throw
+    }
+}
+function Save-Capture($Process, [string]$Name) {
+    $handle = $Process.MainWindowHandle
+    $rect = New-Object SetupTest+Rect
+    if (![SetupTest]::GetWindowRect($handle, [ref]$rect)) { throw 'No bounds' }
+    $bitmap = New-Object System.Drawing.Bitmap(($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top))
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    try {
+        $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
+        $bitmap.Save((Join-Path $previews.FullName "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+    } finally { $graphics.Dispose(); $bitmap.Dispose() }
+}
+function Text-Of($Process, [int]$Control) {
+    [SetupTest]::Text([SetupTest]::GetDlgItem($Process.MainWindowHandle, $Control))
+}
+function Click-Control($Process, [int]$Control) {
+    [void][SetupTest]::SetForegroundWindow($Process.MainWindowHandle)
+    [SetupTest]::Click([SetupTest]::GetDlgItem($Process.MainWindowHandle, $Control))
+}
+function Close-Cleanly($Process, [int]$ExpectedExit = 0) {
+    $null = $Process.Handle
+    Click-Control $Process 2
+    if (!$Process.WaitForExit(6000)) { throw 'Cancel/Close did not close the window' }
+    if ($Process.ExitCode -ne $ExpectedExit) { throw "Unexpected exit $($Process.ExitCode)" }
+}
+function Save-Window([string]$File, [string]$Name, [string]$Relay) {
+    $process = Open-Window $File $Relay
+    try {
+        Start-Sleep -Milliseconds 350
+        Save-Capture $process $Name
+        Close-Cleanly $process
     } finally {
         if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
     }
@@ -100,13 +155,39 @@ function Save-Window([string]$File, [string]$Name, [string]$Relay) {
 
 $first = New-Setup '1.0.0' @('old.txt', 'licenses\a.txt')
 $second = New-Setup '1.1.0' @('licenses\a.txt', 'new.txt')
+$third = New-Setup '1.2.0' @('licenses\a.txt', 'new.txt')
 
 Save-Window $first 'setup-install'
-if (Test-Path $key) { throw 'Opening the window must not install anything' }
-# An application that native. Design has a sign for shows it beside its name.
+if (Test-Path $key) { throw 'Opening/cancelling the window must not install anything' }
+# An application that native. Design has a sign for shows the bare glyph.
 Save-Window (New-Setup '1.0.0' @() 'native.flow') 'setup-sign'
 
-Write-Host 'Installing 1.0.0'
+# A real disk failure before extraction, followed by a retry in the SAME EXE/window.
+# Preserve the temp fixture and the installer version; only remove its blocking file.
+New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+Set-Content -LiteralPath $target -Value 'blocking file'
+$interactive = Open-Window $first
+try {
+    if ((Text-Of $interactive 111) -ne 'Установить Проверка?') { throw 'Wrong initial title' }
+    if ([SetupTest]::Check([SetupTest]::GetDlgItem($interactive.MainWindowHandle, 101))) { throw 'Launch must be unchecked on fresh install' }
+    Click-Control $interactive 1
+    Wait-For { (Text-Of $interactive 1) -eq 'Повторить' } 'Actual install failure was not presented with Retry'
+    if ((Text-Of $interactive 111) -ne 'Не удалось установить') { throw 'Failure was not presented as failure' }
+    if (Test-Path $key) { throw 'A failed install was registered' }
+    Save-Capture $interactive 'setup-failure'
+    Remove-Item -LiteralPath $target
+    Click-Control $interactive 1
+    Wait-For { (Text-Of $interactive 111) -eq 'Готово' } 'Retry did not finish'
+    if ((Get-ItemProperty $key).DisplayVersion -ne '1.0.0') { throw 'Retry did not really install 1.0.0' }
+    if (Get-Process Sample -ErrorAction SilentlyContinue) { throw 'Installer opened app without consent' }
+    Save-Capture $interactive 'setup-done'
+    Close-Cleanly $interactive
+} finally {
+    if (!$interactive.HasExited) { Stop-Process -Id $interactive.Id -Force }
+    if (Test-Path -LiteralPath $target -PathType Leaf) { Remove-Item -LiteralPath $target }
+}
+
+Write-Host 'Checking unchanged /silent install path'
 Invoke-Wait $first @('/silent')
 if ((Get-ItemProperty $key).DisplayVersion -ne '1.0.0') { throw 'Version 1.0.0 is not registered' }
 if ((Get-ItemProperty $key).DisplayName -ne 'Проверка установки') { throw 'Display name lost its Cyrillic text' }
@@ -138,6 +219,27 @@ if (!$again) { throw 'The application was not started again after the update' }
 $again | Stop-Process -Force
 Start-Sleep -Seconds 1
 
+# The interactive update uses the installed version, preserves settings, and opens
+# an application only after checking the actual standard Windows checkbox.
+$up = Open-Window $third
+try {
+    if ((Text-Of $up 121) -ne '1.1.0 → 1.2.0') { throw 'Wrong version transition in setup' }
+    if ((Text-Of $up 1) -ne 'Обновить') { throw 'Wrong update action' }
+    $checkbox = [SetupTest]::GetDlgItem($up.MainWindowHandle, 101)
+    if ([SetupTest]::Check($checkbox)) { throw 'Launch must be unchecked on update' }
+    Click-Control $up 101
+    if ([SetupTest]::Check($checkbox) -ne 1) { throw 'Standard checkbox did not change' }
+    $null = $up.Handle
+    Click-Control $up 1
+    if (!$up.WaitForExit(25000) -or $up.ExitCode) { throw 'Interactive update did not finish' }
+    Wait-For { Get-Process Sample -ErrorAction SilentlyContinue } 'App was not opened after opting in'
+    if ((Get-ItemProperty $key).DisplayVersion -ne '1.2.0') { throw 'Interactive update did not register 1.2.0' }
+    if ((Get-Content (Join-Path $target 'settings.txt')) -ne 'changed') { throw 'Interactive update reset retained settings' }
+} finally {
+    if (!$up.HasExited) { Stop-Process -Id $up.Id -Force }
+    Get-Process Sample -ErrorAction SilentlyContinue | Stop-Process -Force
+}
+
 Save-Window (Join-Path $target 'Uninstall.exe') 'setup-uninstall' 'native-uninstall-*'
 Start-Sleep -Seconds 1
 if (!(Test-Path $key)) { throw 'Opening the uninstall window must not remove anything' }
@@ -155,4 +257,4 @@ if ((Get-Content (Join-Path $target 'settings.txt')) -ne 'changed') { throw 'The
 if (Test-Path -LiteralPath $link) { throw 'The Start menu link stayed' }
 if (Test-Path -LiteralPath $sendTo) { throw 'The Send to link stayed' }
 if (Test-Path $menu) { throw 'The folder menu command stayed' }
-Write-Host 'native-setup: install, update while running, and removal work.'
+Write-Host 'native-setup: interactive cancel, failure/retry, install, update and explicit launch; silent install, running-app update and removal work.'
