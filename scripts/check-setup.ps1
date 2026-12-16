@@ -345,6 +345,10 @@ Set-Content (Join-Path $target 'user.txt') 'mine'
 if ((Get-Content (Join-Path $target 'settings.txt')) -ne '1.0.0') { throw 'The first settings were not installed' }
 Set-Content (Join-Path $target 'settings.txt') 'changed'
 
+# This is a desktop-compositor capture; do it before the fixture windows
+# can overlap the installer. Runtime busy/retry tests below keep both open.
+Save-Window $second 'setup-update' 'Обновить Проверка?' '1.0.0 → 1.1.0'
+
 # No setup operation may close an app from its directory. A busy installed
 # image defers both requests. An unrelated open image does not block retry.
 $neighbour = Join-Path $target 'Neighbour.exe'
@@ -357,7 +361,6 @@ $running = Start-Process (Join-Path $target 'Sample.exe') -PassThru
 $other = Start-Process $neighbour -PassThru
 try {
     Wait-For { $running.Refresh(); $other.Refresh(); $running.MainWindowHandle -ne 0 -and $other.MainWindowHandle -ne 0 } 'Fixture windows did not open'
-    Save-Window $second 'setup-update' 'Обновить Проверка?' '1.0.0 → 1.1.0'
     $before = (Get-FileHash (Join-Path $target 'Uninstall.exe')).Hash
     Invoke-Wait $second @('/silent') 1
     Invoke-Wait (Join-Path $target 'Uninstall.exe') @('/silent') 1
