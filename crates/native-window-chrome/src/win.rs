@@ -1,7 +1,7 @@
 use crate::{BorderStyle, Contrast, CornerStyle, FrameRequest, path_frame};
 use windows_sys::{
     Win32::{
-        Foundation::HWND,
+        Foundation::{E_ACCESSDENIED, E_HANDLE, HWND},
         Graphics::Dwm::{
             DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DwmSetWindowAttribute,
         },
@@ -61,13 +61,24 @@ fn set(hwnd: HWND, attribute: u32, value: u32) -> HRESULT {
     unsafe { DwmSetWindowAttribute(hwnd, attribute, (&raw const value).cast(), 4) }
 }
 
-/// Generic SDK primitive for a caller such as Bridge that owns its own
-/// backdrop and theme policy. No border and contrast policy is applied.
-///
-/// # Safety
-/// Caller must pass a live window belonging to the caller, on its UI thread.
-pub unsafe fn request_corner_preference(hwnd: HWND, corner: CornerStyle) -> HRESULT {
+fn set_corner(hwnd: HWND, corner: CornerStyle) -> HRESULT {
     set(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, corner as u32)
+}
+
+/// Generic SDK primitive for callers such as Bridge that own their backdrop
+/// and theme policy. Pass the opaque HWND value from your window. An invalid
+/// or foreign window returns an HRESULT and is not modified. No separate
+/// border or accessibility policy is applied by this low-level operation.
+pub fn request_corner_preference(window: isize, corner: CornerStyle) -> HRESULT {
+    let hwnd = window as HWND;
+    let mut owner = 0;
+    if unsafe { GetWindowThreadProcessId(hwnd, &raw mut owner) } == 0 {
+        return E_HANDLE;
+    }
+    if owner != unsafe { GetCurrentProcessId() } {
+        return E_ACCESSDENIED;
+    }
+    set_corner(hwnd, corner)
 }
 
 /// Explicit opt-in for an ordinary opaque top-level window. Call on the
@@ -99,7 +110,7 @@ pub unsafe fn apply_path_window_chrome(hwnd: HWND) -> Result<FrameReport, FrameT
 
     let contrast = system_contrast();
     let requested = path_frame(contrast);
-    let corner_result = unsafe { request_corner_preference(hwnd, requested.corner) };
+    let corner_result = set_corner(hwnd, requested.corner);
     // If ROUND is unsupported, leave the system border alone rather than
     // stripping it from a window whose frame could not be configured.
     // Always try to restore the default border for HC/unknown, independently.
