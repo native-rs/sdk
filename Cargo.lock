@@ -2910,6 +2910,7 @@ dependencies = [
 name = "native-setup"
 version = "0.1.0"
 dependencies = [
+ "native-window-chrome",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2925,8 +2926,16 @@ version = "1.0.0"
 dependencies = [
  "gpui",
  "gpui_platform",
+ "native-window-chrome",
  "serde_json",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "native-window-chrome"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
