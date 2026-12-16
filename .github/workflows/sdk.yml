@@ -1,4 +1,4 @@
-name: QA native setup DWM exterior
+name: QA native setup DWM SET HRESULT
 on:
   push:
     branches: [qa/setup-path-window-frame]
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  setup-frame:
+  setup-set-frame:
     runs-on: windows-2025
     timeout-minutes: 18
     env:
@@ -16,19 +16,69 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.100.1 --profile minimal
-      - name: Build native-setup and a tiny never-executed payload only
+      - name: Trace the two actual SET returns in this disposable build
         shell: pwsh
         run: |
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable hosted fixture only' }
+          $src = 'crates/native-setup/src/ui.rs'
+          $code = [IO.File]::ReadAllText($src)
+          function Replace-Once([string]$Old, [string]$New) {
+            if ([regex]::Matches($script:code, [regex]::Escape($Old)).Count -ne 1) { throw "Nonunique source anchor: $Old" }
+            $script:code = $script:code.Replace($Old, $New)
+          }
+          Replace-Once 'let (corner, border) = if new.contrast {' 'let qa_hc = std::env::var_os("NATIVE_SETUP_QA_FORCE_HC_FRAME").is_some(); let (corner, border) = if new.contrast || qa_hc {'
+          $code = [regex]::Replace($code,'DwmSetWindowAttribute\(\s*hwnd,\s*DWMWA_WINDOW_CORNER_PREFERENCE as u32,','let qa_corner_hr = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32,')
+          $code = [regex]::Replace($code,'DwmSetWindowAttribute\(\s*hwnd,\s*DWMWA_BORDER_COLOR as u32,','let qa_border_hr = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR as u32,')
+          if ([regex]::Matches($code,'let qa_(?:corner|border)_hr =').Count -ne 2) { throw 'Exactly two SET return values required' }
+          $trace = @'
+                if let Some(path) = std::env::var_os("NATIVE_SETUP_QA_DWM_LOG") {
+                    use std::io::Write;
+                    if let Ok(mut log) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                        let _ = writeln!(log, "simulated_hc={qa_hc} real_hc={} corner={corner} corner_hr=0x{:08X} border=0x{border:08X} border_hr=0x{:08X}", new.contrast, qa_corner_hr as u32, qa_border_hr as u32);
+                    }
+                }
+          '@
+          Replace-Once '            SetWindowTheme(bar, w!(""), w!(""));' ($trace + [char]10 + '            SetWindowTheme(bar, w!(""), w!(""));')
+          [IO.File]::WriteAllText($src, $code, [Text.UTF8Encoding]::new($false))
           cargo +1.100.1 build -p native-setup --locked --bin native-setup --example unregister_fixture
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item 'target/debug/examples/unregister_fixture.exe' 'target/debug/examples/template.exe'
-      - name: Read DWM attributes and capture the actual installer on a separate magenta backdrop
+      - name: Real normal mode and a forced frame-only branch without changing the Windows profile
         shell: pwsh
-        run: ./scripts/check-setup.ps1 -VerifyRenderedCorners -AllowHostedNoClipping
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item 'previews' -ItemType Directory -Force | Out-Null
+          $log = Join-Path (Resolve-Path 'previews').Path 'dwm-set.txt'
+          $env:NATIVE_SETUP_QA_DWM_LOG = $log
+          ./scripts/check-setup.ps1 -VerifyRenderedCorners -AllowHostedNoClipping
+          $env:NATIVE_SETUP_QA_FORCE_HC_FRAME = '1'
+          $setup = Join-Path $env:RUNNER_TEMP 'native-setup-check/Check-Setup-native.setupcheck-1.0.0.exe'
+          $p = Start-Process -FilePath $setup -PassThru
+          try {
+            for ($i=0; $i -lt 100; $i++) {
+              $p.Refresh()
+              if ($p.HasExited) { throw 'Probe exited early' }
+              if (Select-String -Quiet -LiteralPath $log -Pattern 'simulated_hc=true ') { break }
+              Start-Sleep -Milliseconds 100
+            }
+            if (!$p.CloseMainWindow() -or !$p.WaitForExit(6000)) { throw 'Cancel/Close did not close the probe' }
+          } finally {
+            if (!$p.HasExited) { Stop-Process -Id $p.Id }
+            $p.Dispose()
+          }
+          $lines = @(Get-Content -LiteralPath $log)
+          $lines | Write-Host
+          if (!($lines -match '^simulated_hc=false real_hc=false corner=2 corner_hr=0x00000000 border=0xFFFFFFFE border_hr=0x00000000$')) {
+            throw 'DWM did not accept the requested ordinary frame attributes'
+          }
+          if (!($lines -match '^simulated_hc=true real_hc=false corner=0 corner_hr=0x00000000 border=0xFFFFFFFF border_hr=0x00000000$')) {
+            throw 'DWM did not accept the requested simulated high-contrast frame attributes'
+          }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: setup-frame-raw
-          path: previews/setup-physical-*.png
+          name: setup-frame-set-evidence
+          path: |
+            previews/dwm-set.txt
+            previews/setup-physical-*.png
           if-no-files-found: warn
