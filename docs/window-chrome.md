@@ -1,6 +1,6 @@
 # Ordinary Windows frame
 
-`native-window-chrome` owns the native DWM corner preference and the opt-in frame for ordinary windows. It has no dependency on GPUI, IPC, or an installed Path. Stable [Path 0.3.72's DWM frame](https://github.com/native-rs/path/blob/06adeaf67eafd74067c10e2618a6c7a31d00fd47/crates/rf-win/src/window.rs#L155-L165) is the implementation reference; the [Design window role](https://github.com/native-rs/design/blob/main/tokens/CONTROLS.md) is nominally 8 DIPs. A test compares that role with SDK's vendored design token in both libraries. Do not copy the main-window radius onto focus indicators, flyouts, menus, or actual capture overlays.
+`native-window-chrome` owns the native DWM corner preference and the opt-in frame for ordinary windows. It has no dependency on GPUI, IPC, or an installed Path. The tiny crate's declared Rust floor is 1.87, independent of the SDK workspace tools, so existing component builds can adopt it without an artificial MSRV bump. Stable [Path 0.3.72's DWM frame](https://github.com/native-rs/path/blob/06adeaf67eafd74067c10e2618a6c7a31d00fd47/crates/rf-win/src/window.rs#L155-L165) is the implementation reference; the [Design window role](https://github.com/native-rs/design/blob/main/tokens/CONTROLS.md) is nominally 8 DIPs. A test compares that role with SDK's vendored design token in both libraries. Do not copy the main-window radius onto focus indicators, flyouts, menus, or actual capture overlays.
 
 ## Adopt
 
