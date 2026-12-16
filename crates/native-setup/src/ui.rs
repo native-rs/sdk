@@ -7,6 +7,7 @@ use crate::{
     Manifest, Package,
     install::{self, Step},
 };
+use native_window_chrome::{Contrast, apply_path_window_chrome, system_contrast};
 use std::{
     cell::{Cell, RefCell},
     path::PathBuf,
@@ -16,13 +17,15 @@ use std::{
 use windows_sys::{
     Win32::{
         Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-        Graphics::{Dwm::*, Gdi::*},
+        Graphics::{
+            Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
+            Gdi::*,
+        },
         System::{
             LibraryLoader::GetModuleHandleW,
             Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
         },
         UI::{
-            Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
             Controls::*,
             HiDpi::*,
             Input::KeyboardAndMouse::{GetFocus, SetFocus, VK_ESCAPE, VK_RETURN},
@@ -507,22 +510,17 @@ impl Ui {
     }
 
     fn set_colors(&self, hwnd: HWND) {
-        let new = Colors::new();
+        // This is the wizard's own regular top-level HWND on its UI thread.
+        let frame = unsafe { apply_path_window_chrome(hwnd) };
+        let contrast = frame.map_or_else(|_| system_contrast(), |frame| frame.contrast);
+        let new = Colors::for_contrast(contrast);
         let dark: i32 = new.dark.into();
-        // Let Windows draw the small-radius frame; a window region would disable its rounding.
-        let corner = DWMWCP_ROUNDSMALL;
         let bar = control(hwnd, PROGRESS);
         unsafe {
             DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
                 (&raw const dark).cast(),
-                4,
-            );
-            DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-                (&raw const corner).cast(),
                 4,
             );
             SetWindowTheme(control(hwnd, LAUNCH), w!(""), w!(""));
@@ -727,14 +725,11 @@ const fn rgb(value: u32) -> COLORREF {
 
 impl Colors {
     fn new() -> Self {
-        let mut hc = HIGHCONTRASTW {
-            cbSize: size_of::<HIGHCONTRASTW>() as u32,
-            ..Default::default()
-        };
-        let contrast = unsafe {
-            SystemParametersInfoW(SPI_GETHIGHCONTRAST, hc.cbSize, (&raw mut hc).cast(), 0)
-        } != 0
-            && hc.dwFlags & HCF_HIGHCONTRASTON != 0;
+        Self::for_contrast(system_contrast())
+    }
+
+    fn for_contrast(mode: Contrast) -> Self {
+        let contrast = mode != Contrast::Standard;
         let mut light = 1u32;
         let mut bytes = size_of::<u32>() as u32;
         unsafe {

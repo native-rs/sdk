@@ -163,3 +163,5 @@ Uninstall.exe [/silent]
 - Поля `app.json` и прежний формат пакета описаны в `crates/native-setup/src/lib.rs`. При интеграции сначала обновите pin SDK в тестовой ветке приложения, затем упакуйте его обычной командой. Для Path это `tools/package-preview.ps1`; прежние ARP, AppUserModelID и `keep` должны остаться прежними.
 
 Проверка Windows: после `cargo build -p native-setup --locked` и сборки примера `cargo build -p native-ui --features gpui --example template --locked` запустите `scripts/check-setup.ps1` в отдельном тестовом профиле. Скрипт проверяет подтверждение/отмену, реальную ошибку диска и повтор, запуск только после выбора, обычное и тихое обновление, сохранение настроек и удаление. Для исполнения локально задайте `RUNNER_TEMP` на отдельную временную папку.
+
+[Общий DWM-контур окна: правила и подключение](docs/window-chrome.md).
