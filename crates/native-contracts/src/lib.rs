@@ -2,6 +2,7 @@
 
 pub mod core;
 pub mod flow;
+pub mod lifecycle;
 pub mod manifest;
 pub mod runtime;
 use serde::{Deserialize, Serialize};
