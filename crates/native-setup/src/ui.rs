@@ -511,8 +511,13 @@ impl Ui {
     fn set_colors(&self, hwnd: HWND) {
         let new = Colors::new();
         let dark: i32 = new.dark.into();
-        // Let Windows draw the small-radius frame; a window region would disable its rounding.
-        let corner = DWMWCP_ROUNDSMALL;
+        // Match Path's standard Windows corner without replacing the DWM frame.
+        // Leave the system outline and corner policy alone in high contrast.
+        let (corner, border) = if new.contrast {
+            (DWMWCP_DEFAULT, DWMWA_COLOR_DEFAULT)
+        } else {
+            (DWMWCP_ROUND, DWMWA_COLOR_NONE)
+        };
         let bar = control(hwnd, PROGRESS);
         unsafe {
             DwmSetWindowAttribute(
@@ -525,6 +530,12 @@ impl Ui {
                 hwnd,
                 DWMWA_WINDOW_CORNER_PREFERENCE as u32,
                 (&raw const corner).cast(),
+                4,
+            );
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR as u32,
+                (&raw const border).cast(),
                 4,
             );
             SetWindowTheme(bar, w!(""), w!(""));
