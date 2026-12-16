@@ -345,23 +345,44 @@ Set-Content (Join-Path $target 'user.txt') 'mine'
 if ((Get-Content (Join-Path $target 'settings.txt')) -ne '1.0.0') { throw 'The first settings were not installed' }
 Set-Content (Join-Path $target 'settings.txt') 'changed'
 
-# Update while the application is running: the setup closes it and starts it again.
+# No setup operation may close an app from its directory. A busy installed
+# image defers both requests. An unrelated open image does not block retry.
+$neighbour = Join-Path $target 'Neighbour.exe'
+$stale = Join-Path $target '.native-setup'
+New-Item -ItemType Directory -Path $stale -Force | Out-Null
+Set-Content (Join-Path $stale 'user.txt') 'untouched'
+Set-Content (Join-Path $target 'Sample.exe.removed') 'untouched'
+Copy-Item (Join-Path $target 'Sample.exe') $neighbour
 $running = Start-Process (Join-Path $target 'Sample.exe') -PassThru
-Start-Sleep -Seconds 3
-Save-Window $second 'setup-update' 'Обновить Проверка?' '1.0.0 → 1.1.0'
-Write-Host 'Updating to 1.1.0'
-Invoke-Wait $second @('/silent')
-if (!$running.WaitForExit(1000)) { throw 'The running application was not closed' }
+$other = Start-Process $neighbour -PassThru
+try {
+    Wait-For { $running.Refresh(); $other.Refresh(); $running.MainWindowHandle -ne 0 -and $other.MainWindowHandle -ne 0 } 'Fixture windows did not open'
+    Save-Window $second 'setup-update' 'Обновить Проверка?' '1.0.0 → 1.1.0'
+    $before = (Get-FileHash (Join-Path $target 'Uninstall.exe')).Hash
+    Invoke-Wait $second @('/silent') 1
+    Invoke-Wait (Join-Path $target 'Uninstall.exe') @('/silent') 1
+    if ($running.HasExited -or $other.HasExited) { throw 'Deferred setup closed a fixture' }
+    if ((Get-ItemProperty $key).DisplayVersion -ne '1.0.0' -or
+        (Get-FileHash (Join-Path $target 'Uninstall.exe')).Hash -ne $before -or
+        (Test-Path (Join-Path $target 'new.txt'))) { throw 'Busy setup changed the installation' }
+    if (!$running.CloseMainWindow() -or !$running.WaitForExit(10000)) { throw 'Sample did not finish normally' }
+    Write-Host 'Retrying update to 1.1.0 with neighbour still running'
+    Invoke-Wait $second @('/silent')
+    if ($other.HasExited) { throw 'Setup closed a neighbouring executable' }
+    if (Get-Process Sample -ErrorAction SilentlyContinue) { throw 'Setup restarted the app without consent' }
+} finally {
+    foreach ($fixture in @($running, $other)) {
+        if (!$fixture.HasExited) {
+            $null = $fixture.CloseMainWindow()
+            if (!$fixture.WaitForExit(10000)) { throw 'Fixture did not finish normally' }
+        }
+    }
+}
 if ((Get-ItemProperty $key).DisplayVersion -ne '1.1.0') { throw 'Version 1.1.0 is not registered' }
 if (Test-Path (Join-Path $target 'old.txt')) { throw 'A file of the earlier version stayed' }
 if ((Get-Content (Join-Path $target 'new.txt')) -ne '1.1.0') { throw 'new.txt is missing' }
 if ((Get-Content (Join-Path $target 'settings.txt')) -ne 'changed') { throw 'The update replaced the settings of the user' }
-if (Test-Path (Join-Path $target '.native-setup')) { throw 'The staging folder stayed' }
-Start-Sleep -Seconds 2
-$again = Get-Process Sample -ErrorAction SilentlyContinue
-if (!$again) { throw 'The application was not started again after the update' }
-$again | Stop-Process -Force
-Start-Sleep -Seconds 1
+if (Get-ChildItem -LiteralPath $target -Directory -Force -Filter '.native-setup-*') { throw 'Private staging was not removed' }
 
 # The interactive update uses the installed version, preserves settings, and opens
 # an application only after checking the actual standard Windows checkbox.
@@ -396,6 +417,9 @@ for ($i = 0; $i -lt 50 -and (Test-Path $own); $i++) { Start-Sleep -Milliseconds 
 foreach ($name in 'Sample.exe', 'new.txt', 'licenses', 'Uninstall.exe') {
     if (Test-Path (Join-Path $target $name)) { throw "$name stayed after removal" }
 }
+if ((Get-Content (Join-Path $stale 'user.txt')) -ne 'untouched' -or
+    (Get-Content (Join-Path $target 'Sample.exe.removed')) -ne 'untouched' -or
+    !(Test-Path -LiteralPath $neighbour)) { throw 'An unowned neighbour was deleted' }
 if ((Get-Content (Join-Path $target 'user.txt')) -ne 'mine') { throw 'A file of the user was deleted' }
 if ((Get-Content (Join-Path $target 'settings.txt')) -ne 'changed') { throw 'The settings of the user were deleted' }
 if (Test-Path -LiteralPath $link) { throw 'The Start menu link stayed' }
@@ -457,4 +481,4 @@ try {
     if (!$uninstall.HasExited) { Stop-Process -Id $uninstall.Id -Force }
     Remove-Item -LiteralPath $permit, $trace -Force -ErrorAction SilentlyContinue
 }
-Write-Host 'native-setup: interactive cancel, failure/retry, install, update and explicit launch; silent install, running-app update, removal and fail-closed unregister work.'
+Write-Host 'native-setup: interactive cancel, failure/retry, install, update and explicit launch; silent install, busy refusal, unrelated neighbour, retry, removal and fail-closed unregister work.'

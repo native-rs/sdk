@@ -255,7 +255,7 @@ impl Ui {
                         let amount = (amount.clamp(0., 1.) * 100.).round() as usize;
                         (format!("Копируем файлы · {amount}%"), Some(amount))
                     }
-                    Step::Closing => ("Ожидаем закрытия приложения…".into(), None),
+                    Step::Closing => ("Проверяем доступность файлов…".into(), None),
                     Step::Replacing => ("Применяем изменения…".into(), None),
                     Step::Registering => ("Завершаем установку…".into(), None),
                     Step::Removing => ("Удаляем файлы…".into(), None),

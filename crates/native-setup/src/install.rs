@@ -9,7 +9,6 @@ use std::{
     time::Duration,
 };
 
-const STAGING: &str = ".native-setup";
 pub(crate) const UNINSTALLER: &str = "Uninstall.exe";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -118,7 +117,36 @@ fn run(program: &Path, arguments: &[String]) -> bool {
             .is_ok_and(|s| s.success())
 }
 
-/// Installs or updates. Returns true when the application was running and has been closed.
+/// Preflight only the files setup will touch. Never infer ownership of a
+/// running process from its directory. A live image denies write access.
+/// Ambiguous access, links and busy files all defer; never signal or kill.
+/// This is not a lock across the replacement; replace() must still handle races.
+fn available(folder: &Path, file: &str) -> bool {
+    use std::io::ErrorKind;
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    const REPARSE: u32 = 0x400;
+    let Some(relative) = relative(file) else {
+        return false;
+    };
+    let mut path = folder.to_owned();
+    for part in &relative {
+        path.push(part);
+        match std::fs::symlink_metadata(&path) {
+            Ok(m) if m.file_attributes() & REPARSE == 0 => (),
+            Err(e) if e.kind() == ErrorKind::NotFound => return true,
+            _ => return false,
+        }
+    }
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .share_mode(0)
+        .open(path)
+        .is_ok()
+}
+
+/// Installs or updates. Retains the old return type; there is no automatic
+/// restart because setup no longer closes applications.
 pub fn install(
     package: &mut Package,
     folder: &Path,
@@ -130,11 +158,14 @@ pub fn install(
     std::fs::create_dir_all(folder).map_err(disk)?;
     let earlier = previous(folder, &manifest.id)
         .map_err(|other| format!("В этой папке уже установлен {other}. Выбери другую папку."))?;
-    let staging = folder.join(STAGING);
-    let _ = std::fs::remove_dir_all(&staging);
+    // Only clean the fresh staging directory owned by this invocation.
+    let staging = tempfile::Builder::new()
+        .prefix(".native-setup-")
+        .tempdir_in(folder)
+        .map_err(disk)?;
     progress(Step::Copying(0.));
     let files = package
-        .extract(&staging, |share| progress(Step::Copying(share)))
+        .extract(staging.path(), |share| progress(Step::Copying(share)))
         .map_err(|e| match e.kind() {
             std::io::ErrorKind::InvalidData => {
                 "Файл установки повреждён. Скачай его заново.".into()
@@ -142,16 +173,25 @@ pub fn install(
             _ => disk(e),
         })?;
 
-    progress(Step::Closing);
-    let was_running = match win::close_programs(folder, manifest.patient || earlier.patient) {
-        Ok(closed) => !closed.is_empty(),
-        Err(_) => {
-            let _ = std::fs::remove_dir_all(&staging);
-            return Err(format!(
-                "{name} ещё не закончил работу. Дождись её окончания и повтори установку."
-            ));
-        }
+    let same_file = |a: &str, b: &str| {
+        a.replace('\\', "/").to_lowercase() == b.replace('\\', "/").to_lowercase()
     };
+    let user_file = |file: &str| manifest.keep.iter().any(|k| same_file(k, file));
+    progress(Step::Closing);
+    if !earlier
+        .files
+        .iter()
+        .chain(&manifest.obsolete)
+        .chain(&files)
+        .filter(|f| !user_file(f))
+        .all(|f| available(folder, f))
+        || !available(folder, &manifest.exe)
+        || !available(folder, UNINSTALLER)
+    {
+        return Err(format!(
+            "Закрой {name} и дождись завершения работы. Затем повтори установку."
+        ));
+    }
 
     progress(Step::Replacing);
     // Windows folders ignore case, and a file of the earlier version may now be a folder
@@ -160,10 +200,6 @@ pub fn install(
         let name = name.replace('\\', "/").to_lowercase();
         files.iter().any(|f| f.to_lowercase() == name)
     };
-    let same_file = |a: &str, b: &str| {
-        a.replace('\\', "/").to_lowercase() == b.replace('\\', "/").to_lowercase()
-    };
-    let user_file = |file: &str| manifest.keep.iter().any(|k| same_file(k, file));
     for stale in earlier
         .files
         .iter()
@@ -181,10 +217,10 @@ pub fn install(
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(disk)?;
         }
-        replace(&staging.join(&relative), &target)
+        replace(&staging.path().join(&relative), &target)
             .map_err(|_| format!("Не удалось заменить {file}. Закрой {name} и повтори."))?;
     }
-    let _ = std::fs::remove_dir_all(&staging);
+    drop(staging);
 
     let mut installed = manifest.clone();
     installed.files = files.into_iter().filter(|f| !user_file(f)).collect();
@@ -301,7 +337,7 @@ pub fn install(
             ));
         }
     }
-    Ok(was_running)
+    Ok(false)
 }
 
 /// Removes the application. Settings of the user stay.
@@ -312,7 +348,8 @@ pub fn uninstall(
 ) -> Result<(), String> {
     let exe = folder.join(relative(&manifest.exe).unwrap_or_default());
     progress(Step::Closing);
-    if win::close_programs(folder, manifest.patient).is_err() {
+    // App-specific cleanup may run only after the app and its helpers are idle.
+    if !available(folder, &manifest.exe) || !manifest.files.iter().all(|f| available(folder, f)) {
         return Err(format!(
             "{} ещё не закончил работу. Дождись её окончания и повтори удаление.",
             manifest.name
@@ -340,14 +377,12 @@ pub fn uninstall(
         }
     }
     progress(Step::Removing);
-    if exe.is_file() && replace(&exe, &exe.with_extension("exe.removed")).is_err() {
+    if exe.is_file() && std::fs::remove_file(&exe).is_err() {
         return Err(format!("Закрой {} и повтори удаление.", manifest.name));
     }
-    let _ = std::fs::remove_file(exe.with_extension("exe.removed"));
     for file in &manifest.files {
         remove_file_and_empty_parents(folder, file);
     }
-    let _ = std::fs::remove_dir_all(folder.join(STAGING));
     let link = link(manifest);
     let _ = std::fs::remove_file(&link);
     if let Some(group) = link.parent() {
