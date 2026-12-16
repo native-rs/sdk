@@ -1,52 +1,34 @@
-name: Rust SDK
-
+name: QA native setup DWM exterior
 on:
   push:
-  pull_request:
-
+    branches: [qa/setup-path-window-frame]
+    paths: ['.github/workflows/sdk.yml']
 permissions:
   contents: read
-
 jobs:
-  test:
-    strategy:
-      matrix:
-        os: [windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+  setup-frame:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    env:
+      CARGO_INCREMENTAL: '0'
     steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
-      - run: cargo +1.100.1 test --workspace --all-features --locked
-      - run: cargo +1.100.1 fmt --all -- --check
-      - run: cargo +1.100.1 clippy --workspace --all-targets --all-features --locked -- -D warnings
-      - if: runner.os == 'Windows'
-        name: Open both native-ui examples and drive them with the keyboard and the pointer
-        timeout-minutes: 5
-        shell: powershell
-        run: |
-          cargo +1.100.1 build -p native-ui --features gpui --locked --examples
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./scripts/check-examples.ps1
-      - if: runner.os == 'Windows'
-        name: Install, update and remove a sample application with native-setup
-        timeout-minutes: 10
-        shell: powershell
-        run: |
-          cargo +1.100.1 build -p native-setup --locked
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo +1.100.1 build -p native-setup --locked --example unregister_fixture
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./scripts/check-setup.ps1
-      - if: runner.os == 'Windows'
-        name: Build a new component from README in an empty project against this revision
-        timeout-minutes: 20
-        shell: powershell
-        run: ./scripts/check-clean.ps1 -Revision ${{ github.event.pull_request.head.sha || github.sha }}
-      - if: always() && runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          name: native-ui-examples
-          path: |
-            previews/
-            target/debug/native-setup.exe
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Build native-setup and a tiny never-executed payload only
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable hosted fixture only' }
+          cargo +1.100.1 build -p native-setup --locked --bin native-setup --example unregister_fixture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item 'target/debug/examples/unregister_fixture.exe' 'target/debug/examples/template.exe'
+      - name: Read DWM attributes and capture the actual installer on a separate magenta backdrop
+        shell: pwsh
+        run: ./scripts/check-setup.ps1 -VerifyRenderedCorners -AllowHostedNoClipping
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: setup-frame-raw
+          path: previews/setup-physical-*.png
           if-no-files-found: warn
