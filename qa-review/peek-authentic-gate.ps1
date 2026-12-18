@@ -1,5 +1,5 @@
 # One hosted VM per condition. Never remove any real installation or launch a registry command.
-param([ValidateSet('normal','locked')][string]$Scenario)
+param([ValidateSet('normal','locked','modified')][string]$Scenario)
 $ErrorActionPreference='Stop'
 if (!$IsWindows -or !$env:GITHUB_ACTIONS -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or ![Environment]::Is64BitProcess) { throw 'Disposable hosted Windows x64 only' }
 $dir=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\native\apps\peek'
@@ -42,7 +42,12 @@ try {
     if($ap.Count -ne 1 -or $ap[0].setup -cne 'Peek-QA-Setup-0.1.1-x64.exe'){throw 'Invalid QA package selection'}
     $candidate=Join-Path $proofs[0].Directory.FullName $ap[0].setup
     if((Hash $candidate) -cne $ap[0].sha256) {throw 'Candidate digest mismatch'}
-    $rec.candidate_sha = $ap[0].sha256
+    $rec.baseline_sha = $ap[0].sha256
+    $next = Join-Path $env:RUNNER_TEMP 'Peek-QA-Repacked-0.1.1.exe'
+    $payload = Join-Path $env:RUNNER_TEMP 'peek-verified-content'
+    & target/release/examples/qa_repack_peek.exe $candidate (Resolve-Path target/release/native-setup.exe) $payload $next
+    if($LASTEXITCODE -ne 0 -or (Hash (Join-Path $payload 'peek.exe')) -cne $ap[0].exe_sha256){throw 'Candidate must preserve the tested application binary'}
+    $candidate=$next; $rec.candidate_sha=Hash $next; $rec.sdk_git=$env:GITHUB_SHA
     $old=Join-Path $env:RUNNER_TEMP 'Peek-Preview-Setup-0.1.0-x64.exe'
     Invoke-WebRequest 'https://github.com/native-rs/path/releases/download/v0.3.5/Peek-Preview-Setup-0.1.0-x64.exe' -OutFile $old
     if((Hash $old) -cne '0c5257314b6b1232ab668d181dc83adf105684cf66aafce03feae0e72fb1b15c'){throw 'Genuine installer hash mismatch'}
@@ -50,6 +55,7 @@ try {
     if((Hash (Join-Path $dir 'Uninstall.exe')) -cne '6067e3d621f1b3f33cf9b29fbee0836f27a3b3b3b1f640edefa5ce69d8cda9ae' -or (Hash (Join-Path $dir 'peek.exe')) -cne '9e97a91343bb769f5fa8c97e613fa2dc7cbfc31fcd7239b9672a55bf7f8f2fd3'){throw 'Original payload mismatch'}
     foreach($p in @($marker,$settings)) { $null=New-Item -Force -ItemType Directory -Path (Split-Path $p -Parent); [IO.File]::WriteAllText($p,'{"qa":"retain"}') }
     [IO.File]::WriteAllText((Join-Path $dir 'my-note.txt'),'leave this unknown file alone')
+    if ($Scenario -eq 'modified') { [IO.File]::AppendAllText((Join-Path $dir 'native.json'), " ") }
     $a=Snap
     if($a.values.DisplayVersion[1] -cne '0.1.0' -or $a.arpRows.Count -ne 1 -or $a.menu.Count -ne 1 -or $a.installs.Count -ne 1){throw 'Bad old baseline'}
     $lock=$null
@@ -59,12 +65,19 @@ try {
     $rec.before=$a; $rec.after=$b
     $rec.settings_unchanged=(($a.settings -join ':') -ceq ($b.settings -join ':')) -and ($a.files['my-note.txt'] -ceq $b.files['my-note.txt'])
     $rec.one_identity=($b.arpRows.Count -eq 1 -and $b.arpRows[0] -ceq 'native.Peek.Preview_is1' -and $b.installs.Count -eq 1 -and $b.installs[0] -ieq (Join-Path $dir 'peek.exe') -and $b.menu.Count -eq 1)
-    if($Scenario -eq 'locked'){
+    if($Scenario -ne 'normal'){
        $rec.exact_rollback=(($a|ConvertTo-Json -Depth 8 -Compress) -ceq ($b|ConvertTo-Json -Depth 8 -Compress))
        if($rec.exit -eq 0 -or !$rec.exact_rollback) {$rec.gate='FAIL-not-atomic';throw 'NO-GO: failed upgrade must preserve original bytes/ARP'}
     } else {
        $rec.actual_pe=$b.files['peek.exe']; $rec.expected_pe=$ap[0].exe_sha256
        if($rec.exit -ne 0 -or !$rec.settings_unchanged -or !$rec.one_identity -or $b.values.DisplayVersion[1] -cne '0.1.1' -or $rec.actual_pe -cne $rec.expected_pe -or $b.files['native.json'] -cne $ap[0].info_sha256 -or $b.values.QuietUninstallString[1] -cne ('"'+(Join-Path $dir 'Uninstall.exe')+'" /silent') -or $b.menu['Peek Preview.lnk'][1] -ine (Join-Path $dir 'peek.exe')) { $rec.gate='FAIL-real-upgrade';throw 'NO-GO: genuine in-place upgrade failed' }
+    }
+    if($Scenario -eq 'normal') {
+        if(($a.menu|ConvertTo-Json -Compress) -cne ($b.menu|ConvertTo-Json -Compress)){throw 'Historic shortcut changed'}
+        if((WaitCode $candidate '/silent') -ne 0){throw 'SDK reinstall failed'}
+        $again=Snap
+        if($again.arpRows.Count -ne 1 -or $again.installs.Count -ne 1 -or $again.files['peek.exe'] -cne $ap[0].exe_sha256 -or ($again.settings -join ':') -cne ($a.settings -join ':')){throw 'Repeat installation duplicated files or lost settings'}
+        $rec.repeat='PASS'
     }
     $rec.gate='PASS'
 } finally {

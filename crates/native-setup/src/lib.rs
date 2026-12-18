@@ -17,10 +17,18 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+#[cfg(any(test, windows))]
+mod arp_tx;
+#[cfg(windows)]
+mod legacy_companion;
+#[cfg(windows)]
+pub use legacy_companion::run as check_legacy_companion;
 #[cfg(windows)]
 pub mod install;
 #[cfg(windows)]
 mod mark;
+#[cfg(any(test, windows))]
+mod payload_tx;
 #[cfg(windows)]
 pub mod ui;
 #[cfg(windows)]

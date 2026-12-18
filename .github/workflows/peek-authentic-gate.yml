@@ -7,11 +7,11 @@ permissions: { contents: read, actions: read }
 jobs:
   verify:
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        scenario: [normal, locked]
+        scenario: [normal, locked, modified]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,6 +37,13 @@ jobs:
           } finally { $r.Dispose(); $session.Dispose() }
           if ((Get-FileHash $archive).Hash -ine 'dd9c340a38bdc66cbd832e080199e7a960d79127c35fea588020f75e231a4bf9') { throw 'Unexpected public CI artifact digest' }
           Expand-Archive $archive $out
+      - name: Build candidate installer and exact Hub 0.6.8 selector fixture
+        shell: pwsh
+        run: |
+          cargo build --locked --release -p native-setup --bin native-setup --example qa_repack_peek --example qa_hub_select
+          if ($LASTEXITCODE -ne 0) { throw 'SDK build failed' }
+          target/release/examples/qa_hub_select.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Stable Hub selector regression' }
       - name: Authenticate original, run both installers and compare the actual profile
         shell: pwsh
         run: ./qa-review/peek-authentic-gate.ps1 -Scenario ${{ matrix.scenario }}

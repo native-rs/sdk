@@ -12,8 +12,6 @@
 use native_setup::Manifest;
 use std::path::PathBuf;
 
-#[cfg(windows)]
-mod legacy_companion;
 
 fn option(arguments: &[String], name: &str) -> Option<PathBuf> {
     arguments
@@ -95,7 +93,7 @@ fn setup(arguments: &[String]) -> i32 {
     };
     if legacy_check {
         return if arguments.len() == 1 && !package.is_uninstaller() {
-            legacy_companion::run(&package.manifest)
+            native_setup::check_legacy_companion(&package.manifest)
         } else {
             2
         };
