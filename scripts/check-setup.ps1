@@ -345,6 +345,29 @@ Set-Content (Join-Path $target 'user.txt') 'mine'
 if ((Get-Content (Join-Path $target 'settings.txt')) -ne '1.0.0') { throw 'The first settings were not installed' }
 Set-Content (Join-Path $target 'settings.txt') 'changed'
 
+# Lock the actual removal EXE as an ordinary reader without delete sharing. Setup
+# can read its prior manifest, but cannot publish the last file of the new payload.
+# Verify the old bytes (including a removed file), registration and both user files.
+$oldHashes = @{}
+foreach ($name in 'Sample.exe','licenses\a.txt','old.txt','Uninstall.exe','settings.txt','user.txt') {
+    $oldHashes[$name] = (Get-FileHash -LiteralPath (Join-Path $target $name)).Hash
+}
+$oldLink = (Get-FileHash -LiteralPath $link).Hash
+$lock = [IO.File]::Open((Join-Path $target 'Uninstall.exe'), 'Open', 'Read', 'Read')
+try { Invoke-Wait $second @('/silent') 1 } finally { $lock.Dispose() }
+foreach ($name in $oldHashes.Keys) {
+    if ((Get-FileHash -LiteralPath (Join-Path $target $name)).Hash -ne $oldHashes[$name]) {
+        throw "Failed update changed the old installation: $name"
+    }
+}
+if ((Get-ItemProperty $key).DisplayVersion -ne '1.0.0' -or
+    (Test-Path -LiteralPath (Join-Path $target 'new.txt')) -or
+    (Test-Path -LiteralPath (Join-Path $target '.native-update-work')) -or
+    (Get-FileHash -LiteralPath $link).Hash -ne $oldLink) {
+    throw 'Failed update changed registration, link or installed footprint'
+}
+Write-Host 'Locked-last-file rollback passed; retrying the exact same setup'
+
 # Update while the application is running: the setup closes it and starts it again.
 $running = Start-Process (Join-Path $target 'Sample.exe') -PassThru
 Start-Sleep -Seconds 3

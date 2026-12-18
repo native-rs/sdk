@@ -1,0 +1,67 @@
+# Disposable CI runner only; exercise old and new SDK setup executables, not app simulations.
+$ErrorActionPreference='Stop'
+$root=Join-Path $env:LOCALAPPDATA 'Programs\native\RollbackFixture'
+$arp='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\native.RollbackFixture'
+$lnk=Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\native.\Rollback Fixture.lnk'
+$work=New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'native-rollback-fixture')
+$program=Resolve-Path 'target/debug/native-setup.exe'
+$oldProgram=Resolve-Path 'baseline/target/debug/native-setup.exe'
+$fixture=Resolve-Path 'target/debug/examples/unregister_fixture.exe'
+function WaitProcess([string]$exe,[string[]]$params,[int]$expected) {
+  $p=Start-Process -FilePath $exe -ArgumentList $params -PassThru
+  if (!$p.WaitForExit(60000)) { throw "Timeout: $exe" }
+  if ($p.ExitCode -ne $expected) { throw "$exe expected $expected, got $($p.ExitCode)" }
+}
+function Pack([string]$version,[string]$source,[string]$changed) {
+  $payload=New-Item -ItemType Directory -Path (Join-Path $work "p-$version")
+  Copy-Item $fixture (Join-Path $payload 'App.exe')
+  Set-Content (Join-Path $payload $changed) $version
+  Set-Content (Join-Path $payload 'a.dat') $version
+  Set-Content (Join-Path $payload 'settings.ini') $version
+  $manifest=Join-Path $work "m-$version.json"
+  $j=@{id='native.rollback.fixture';name='Fixture';display='Rollback Fixture';version=$version;dir='native\RollbackFixture';arp='native.RollbackFixture';exe='App.exe';keep=@('settings.ini');register=@('--register-sample')}|ConvertTo-Json
+  [IO.File]::WriteAllText($manifest,$j,[Text.UTF8Encoding]::new($false))
+  $out=Join-Path $work "Setup-$version.exe"
+  WaitProcess $source @('pack','--manifest',("`"{0}`"" -f $manifest),'--payload',("`"{0}`"" -f $payload),'--out',("`"{0}`"" -f $out),'--level','1') 0
+  return $out
+}
+# Explicit ArgumentList, quoted for Windows paths that may contain spaces.
+if ((Test-Path $root) -or (Test-Path $arp) -or (Test-Path $lnk)) { throw 'Fixture is not fresh' }
+$old=Pack '1.0.0' $oldProgram 'old.txt'
+$next=Pack '1.1.0' $program 'new.txt'
+WaitProcess $old @('/silent') 0
+Set-Content (Join-Path $root 'settings.ini') 'custom preferences'
+Set-Content (Join-Path $root 'my.txt') 'owned by user'
+function Snapshot {
+    $values=[ordered]@{}
+    foreach($n in 'App.exe','Uninstall.exe','a.dat','old.txt','settings.ini','my.txt') {
+        $values[$n]=(Get-FileHash -LiteralPath (Join-Path $root $n)).Hash
+    }
+    $values['shortcut']=(Get-FileHash -LiteralPath $lnk).Hash
+    $key=Get-Item -LiteralPath $arp
+    foreach($n in ($key.GetValueNames()|Sort-Object)){$values["ARP:$n"]="$($key.GetValue($n))"}
+    return $values
+}
+$before=Snapshot
+$handle=[IO.File]::Open((Join-Path $root 'Uninstall.exe'),'Open','Read','Read')
+try { WaitProcess $next @('/silent') 1 }
+finally {$handle.Dispose()}
+$after=Snapshot
+if (($before|ConvertTo-Json -Compress) -cne ($after|ConvertTo-Json -Compress)) {throw 'Failed update changed the old installation'}
+if ((Test-Path (Join-Path $root 'new.txt')) -or (Test-Path (Join-Path $root '.native-update-work'))) {throw 'Failed update left mixed payload or staging'}
+WaitProcess (Join-Path $root 'App.exe') @('--register-sample') 0
+WaitProcess $next @('/silent') 0
+if ((Get-ItemProperty $arp).DisplayVersion -ne '1.1.0' -or
+    (Test-Path (Join-Path $root 'old.txt')) -or (Get-Content (Join-Path $root 'new.txt')) -ne '1.1.0' -or
+    (Get-Content (Join-Path $root 'a.dat')) -ne '1.1.0' -or
+    (Get-Content (Join-Path $root 'settings.ini')) -ne 'custom preferences') {throw 'Retry not applied cleanly'}
+WaitProcess (Join-Path $root 'Uninstall.exe') @('/silent') 0
+Start-Sleep -Seconds 6
+if ((Test-Path $arp) -or (Test-Path $lnk) -or (Test-Path (Join-Path $root 'App.exe')) -or
+    (Test-Path (Join-Path $root 'Uninstall.exe')) -or
+    (Get-Content (Join-Path $root 'settings.ini')) -ne 'custom preferences' -or
+    (Get-Content (Join-Path $root 'my.txt')) -ne 'owned by user') {throw 'Unexpected final footprint'}
+@{os=[Environment]::OSVersion.VersionString;baseline='464e45acd02f2d439414db23b2709c9f49af5260';candidate=$env:GITHUB_SHA;
+  oldInstall='pass';lockedLastFileExit=1;snapshotEqual=$true;oldExecutable='pass';retry='pass';uninstall='pass';
+  settingsAndUserFilePreserved=$true;before=$before;after=$after}|ConvertTo-Json -Depth 4|Set-Content rollback-proof.json
+Get-Content rollback-proof.json
