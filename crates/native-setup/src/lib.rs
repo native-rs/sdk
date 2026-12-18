@@ -17,6 +17,8 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+#[cfg(any(test, windows))]
+mod arp_tx;
 #[cfg(windows)]
 pub mod install;
 #[cfg(windows)]

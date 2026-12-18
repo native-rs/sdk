@@ -190,12 +190,24 @@ impl Changes<'_> {
 
 /// Apply just the pre-registration part of an install. Every replacement has
 /// its explicit source; the uninstaller can be packed in isolation and swapped last.
-pub(crate) fn apply(
+#[cfg(test)]
+fn apply(
+    root: &Path,
+    ws: &mut Workspace,
+    stale: &[PathBuf],
+    replace: &[(PathBuf, PathBuf)],
+    publish: impl FnMut(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    apply_then(root, ws, stale, replace, publish, |_| Ok(()))
+}
+
+pub(crate) fn apply_then(
     root: &Path,
     ws: &mut Workspace,
     stale: &[PathBuf],
     replace: &[(PathBuf, PathBuf)],
     mut publish: impl FnMut(&Path, &Path) -> io::Result<()>,
+    finalize: impl FnOnce(&mut Workspace) -> io::Result<()>,
 ) -> io::Result<()> {
     let mut tx = Changes {
         root,
@@ -233,7 +245,7 @@ pub(crate) fn apply(
                 }
             }
         }
-        Ok(())
+        finalize(ws)
     })();
     match result {
         Err(original) => match tx.rollback() {
