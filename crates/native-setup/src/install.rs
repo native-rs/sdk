@@ -94,7 +94,7 @@ fn previous(folder: &Path, manifest: &Manifest, registered: bool) -> Result<Mani
             Ok(Some(p)) if p.is_uninstaller() && p.manifest.id == manifest.id && p.manifest.arp.eq_ignore_ascii_case(&manifest.arp) => Ok(p.manifest),
             _ => Err("Не удалось подтвердить, что прежняя установка принадлежит этому приложению. Файлы не изменены.".into()),
         },
-        _ => Err("Не найден проверяемый установщик прежней версии. Файлы не изменены.".into()),
+        _ => Err("Не удалось проверить прежнюю установку. Файлы не изменены.".into()),
     }
 }
 
@@ -132,10 +132,10 @@ pub fn install(
     let name = &manifest.name;
     let disk = |_| format!("Не удалось записать файлы в {}", folder.display());
     std::fs::create_dir_all(folder).map_err(disk)?;
-    let first = installed_version(&manifest).is_none();
-    let earlier = previous(folder, &manifest, !first)?;
     let mut work = crate::payload_tx::Workspace::new(folder)
         .map_err(|e| format!("Не удалось открыть рабочую папку обновления: {e}"))?;
+    let first = installed_version(&manifest).is_none();
+    let earlier = previous(folder, &manifest, !first)?;
     let staging = work.path.join("incoming");
     progress(Step::Copying(0.));
     let files = package
@@ -147,28 +147,16 @@ pub fn install(
             _ => disk(e),
         })?;
 
-    progress(Step::Closing);
-    let was_running = match win::close_programs(folder, manifest.patient || earlier.patient) {
-        Ok(closed) => !closed.is_empty(),
-        Err(_) => {
-            let _ = std::fs::remove_dir_all(&staging);
-            return Err(format!(
-                "{name} ещё не закончил работу. Дождись её окончания и повтори установку."
-            ));
-        }
+    let key = |name: &str| name.replace('\\', "/").to_lowercase();
+    let names = |rows: &[String]| {
+        rows.iter()
+            .map(|f| key(f))
+            .collect::<std::collections::HashSet<_>>()
     };
-
-    progress(Step::Replacing);
-    // Windows folders ignore case, and a file of the earlier version may now be a folder
-    // or the other way round, so the earlier files go first.
-    let kept = |name: &str| {
-        let name = name.replace('\\', "/").to_lowercase();
-        files.iter().any(|f| f.to_lowercase() == name)
-    };
-    let same_file = |a: &str, b: &str| {
-        a.replace('\\', "/").to_lowercase() == b.replace('\\', "/").to_lowercase()
-    };
-    let user_file = |file: &str| manifest.keep.iter().any(|k| same_file(k, file));
+    let next_files = names(&files);
+    let old_files = names(&earlier.files);
+    let keep = names(&manifest.keep);
+    let user_file = |file: &str| keep.contains(&key(file));
     let payload_name = |name: &str| {
         let rel = relative(name).ok_or("Недопустимое имя в пакете установки.")?;
         if rel
@@ -185,7 +173,7 @@ pub fn install(
     let stale = earlier
         .files
         .iter()
-        .filter(|f| !kept(f) && !user_file(f))
+        .filter(|f| !next_files.contains(&key(f)) && !user_file(f))
         .map(|f| payload_name(f))
         .collect::<Result<Vec<_>, _>>()?;
     let mut replacements = Vec::new();
@@ -196,7 +184,7 @@ pub fn install(
             if user_file(file) {
                 continue;
             }
-            if !earlier.files.iter().any(|old| same_file(old, file)) {
+            if !old_files.contains(&key(file)) {
                 return Err(format!(
                     "В папке уже есть посторонний файл {file}. Установка остановлена."
                 ));
@@ -215,6 +203,17 @@ pub fn install(
     )
     .map_err(disk)?;
     replacements.push((PathBuf::from(UNINSTALLER), next_uninstaller));
+    progress(Step::Closing);
+    let was_running = match win::close_programs(folder, manifest.patient || earlier.patient) {
+        Ok(closed) => !closed.is_empty(),
+        Err(_) => {
+            return Err(format!(
+                "{name} ещё не закончил работу. Дождись её окончания и повтори установку."
+            ));
+        }
+    };
+
+    progress(Step::Replacing);
     crate::payload_tx::apply(folder, &mut work, &stale, &replacements, replace)
         .map_err(|e| format!("Не удалось обновить файлы {name}: {e}"))?;
 
