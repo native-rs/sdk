@@ -20,6 +20,10 @@ use std::{
 #[cfg(any(test, windows))]
 mod arp_tx;
 #[cfg(windows)]
+mod legacy_companion;
+#[cfg(windows)]
+pub use legacy_companion::run as check_legacy_companion;
+#[cfg(windows)]
 pub mod install;
 #[cfg(windows)]
 mod mark;
