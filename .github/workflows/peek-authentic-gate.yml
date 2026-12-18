@@ -1,0 +1,49 @@
+name: Real Peek 0.1.0 upgrade gate (isolated; no publish)
+on:
+  push:
+    branches: ['qa/peek-historical-installer-actual']
+    paths: ['qa-review/peek-authentic-gate.ps1','.github/workflows/peek-authentic-gate.yml']
+permissions: { contents: read, actions: read }
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [normal, locked]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch and authenticate immutable public CI package
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$IsWindows) { throw 'Hosted Windows only' }
+          $archive = Join-Path $env:RUNNER_TEMP verified-path-qa.zip
+          $out = Join-Path $env:RUNNER_TEMP verified-path-qa
+          # Never forward Authorization across redirects: obtain signed URL, then fetch without a token.
+          $session = [Net.Http.HttpClient]::new([Net.Http.HttpClientHandler]@{ AllowAutoRedirect = $false })
+          $session.DefaultRequestHeaders.UserAgent.ParseAdd('native-peek-upgrade-qa')
+          $session.DefaultRequestHeaders.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $env:GH_TOKEN)
+          $u = 'https://api.github.com/repos/native-rs/path/actions/artifacts/17209736806/zip'
+          $r = $session.GetAsync($u).GetAwaiter().GetResult()
+          try {
+            if ([int]$r.StatusCode -ne 302 -or $r.Headers.Location.Scheme -cne 'https') { throw "Artifact access status $([int]$r.StatusCode)" }
+            Invoke-WebRequest $r.Headers.Location -OutFile $archive
+          } finally { $r.Dispose(); $session.Dispose() }
+          if ((Get-FileHash $archive).Hash -ine 'dd9c340a38bdc66cbd832e080199e7a960d79127c35fea588020f75e231a4bf9') { throw 'Unexpected public CI artifact digest' }
+          Expand-Archive $archive $out
+      - name: Authenticate original, run both installers and compare the actual profile
+        shell: pwsh
+        run: ./qa-review/peek-authentic-gate.ps1 -Scenario ${{ matrix.scenario }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: peek-evidence-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/peek-gate.json
+          if-no-files-found: warn
+          retention-days: 7
