@@ -1,0 +1,45 @@
+name: Hosted synthetic companion migration matrix
+on:
+  push:
+    branches: [qa/review-synthetic-companion-migration]
+permissions:
+  contents: read
+jobs:
+  synthetic-matrix:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
+      - run: cargo +1.100.1 clippy --locked -p native-setup --tests -- -D warnings
+      - name: Inject ordinary transaction faults and compare exact state after rollback and retry
+        shell: pwsh
+        run: |
+          New-Item evidence-synthetic-migration -ItemType Directory | Out-Null
+          cargo +1.100.1 test --locked -p native-setup win::legacy_migration_qa:: -- --ignored --nocapture --test-threads=1 2>&1 |
+            Tee-Object -FilePath evidence-synthetic-migration/check.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $log = Get-Content evidence-synthetic-migration/check.log -Raw
+          $faults = [regex]::Matches($log, 'SYNTHETIC_MIGRATION_OK ').Count
+          $locks = [regex]::Matches($log, 'SYNTHETIC_MIGRATION_COUNT ').Count
+          $negatives = [regex]::Matches($log, 'SYNTHETIC_MIGRATION_NEGATIVE ').Count
+          if ($faults -ne 90 -or $locks -ne 3 -or $negatives -ne 1) { throw 'Incomplete fault coverage' }
+          @{
+            revision = $env:GITHUB_SHA
+            windows = [Environment]::OSVersion.Version.ToString()
+            primary_faults_with_exact_rollback_and_retry = $faults
+            os_locked_uninstaller_with_exact_rollback_and_retry = $locks
+            ambiguity_checks = 8
+            authentic_nsis_upgrade = $false
+            child_process_launch_from_migration = $false
+            runtime_activation = $false
+          } | ConvertTo-Json | Tee-Object -FilePath evidence-synthetic-migration/report.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-companion-migration-report
+          path: evidence-synthetic-migration/
+          if-no-files-found: ignore
+          retention-days: 7

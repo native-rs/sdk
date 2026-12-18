@@ -496,3 +496,7 @@ mod arp_tests {
         assert_eq!(store.get("NotOurs").unwrap(), Some(foreign));
     }
 }
+
+#[cfg(test)]
+#[path = "win_legacy_migration_qa.rs"]
+mod legacy_migration_qa;
