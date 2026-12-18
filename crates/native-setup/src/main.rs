@@ -3,6 +3,7 @@
 //! ```text
 //! native-setup pack --manifest app.json --payload folder --out App-Setup.exe [--program native-setup.exe] [--level 19]
 //! App-Setup.exe [/silent] [/launch] [/dir=folder]
+//! Companion-Setup.exe /check-legacy
 //! Uninstall.exe [/silent]
 //! ```
 
@@ -10,6 +11,9 @@
 
 use native_setup::Manifest;
 use std::path::PathBuf;
+
+#[cfg(windows)]
+mod legacy_companion;
 
 fn option(arguments: &[String], name: &str) -> Option<PathBuf> {
     arguments
@@ -74,7 +78,8 @@ fn setup(arguments: &[String]) -> i32 {
             .map(PathBuf::from)
     };
     // Inno Setup and NSIS spellings are accepted so existing callers keep working.
-    let silent = flag("/silent") || flag("/verysilent") || flag("/S");
+    let legacy_check = flag("/check-legacy");
+    let silent = legacy_check || flag("/silent") || flag("/verysilent") || flag("/S");
     let Ok(own) = std::env::current_exe() else {
         return 2;
     };
@@ -88,6 +93,13 @@ fn setup(arguments: &[String]) -> i32 {
             return 2;
         }
     };
+    if legacy_check {
+        return if arguments.len() == 1 && !package.is_uninstaller() {
+            legacy_companion::run(&package.manifest)
+        } else {
+            2
+        };
+    }
     let manifest = package.manifest.clone();
 
     if package.is_uninstaller() {
