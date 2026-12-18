@@ -137,7 +137,8 @@ try {
 if ((Snapshot $app) -cne $before) { throw 'Junction negative changed original installation.' }
 CheckUnchanged $app 'after-junction-match' 0
 $source = Join-Path $app.Dir 'native.json'
-$alias = Join-Path $root 'hardlink-not-owned.json'
+$alias = Join-Path (Split-Path -Parent $app.Dir) 'preflight-qa-hardlink-outside-app.json'
+if (Test-Path -LiteralPath $alias) { throw 'Hardlink fixture name already exists.' }
 New-Item -ItemType HardLink -Path $alias -Target $source | Out-Null
 try { CheckUnchanged $app 'known-bytes-with-external-hardlink' 4 }
 finally { Remove-Item -LiteralPath $alias }
