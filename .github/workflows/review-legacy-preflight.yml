@@ -1,0 +1,21 @@
+name: Hosted legacy preflight review
+on:
+  push:
+    branches: [qa/review-legacy-companion-preflight]
+permissions:
+  contents: read
+jobs:
+  legacy-preview:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: ./qa-review/capture-legacy-fingerprints.ps1 -Evidence (Join-Path $env:RUNNER_TEMP legacy-fingerprints)
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-legacy-fingerprints
+          path: ${{ runner.temp }}/legacy-fingerprints/fingerprints.json
+          retention-days: 7
