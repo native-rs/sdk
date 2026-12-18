@@ -419,7 +419,9 @@ mod arp_tests {
             std::process::id(),
             temp.path().file_name().unwrap().to_string_lossy()
         );
-        let key = uninstall_key(&id);
+        // Open a single synthetic leaf directly under the existing Software key.
+        // Never create a shared Installed Apps parent while running a unit fixture.
+        let key = wide(format!(r"Software\{id}"));
         let mut h = HKEY::default();
         let mut disposition = REG_CREATE_KEY_DISPOSITION::default();
         status(
