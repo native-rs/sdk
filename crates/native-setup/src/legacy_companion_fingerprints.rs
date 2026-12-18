@@ -1,0 +1,54 @@
+// Installed-file fingerprints from native-rs/sdk Actions run 50262742318.
+// Setup EXE hashes, Installed Apps identity and executable hashes also agree
+// with native-rs/path runs 50257239034 and 50257600110 from the official v0.3.5 assets.
+const GPUI_NOTICE: Fingerprint = ("gpui-apache.txt", 10768, "752daf2fb234ca4a1fa372c073fe127f44b7b90fd2529ae44273a64f9d53da7a");
+const RUSTYFILES_NOTICE: Fingerprint = ("rustyfiles.txt", 1082, "38d886dd688e01bb99f248997323abeac0643f801de267d841d019d1b9741179");
+const THIRD_PARTY: Fingerprint = ("THIRD_PARTY_NOTICES.md", 614, "fd72520f2d5f7267530ba10d559fce64120dc228a0b667e9bb96f3061a2d120d");
+
+const KNOWN: [Known; 3] = [
+    Known {
+        id: "native.peek",
+        dir: "native/apps/peek",
+        exe: "peek.exe",
+        arp: "native.Peek.Preview_is1",
+        display: "Peek Preview",
+        files: &[
+            ("native.json", 359, "bf01f3d95b76259cb3b5cc1cc507fd6882361bf362ce28da4831d49ebbd8995e"),
+            ("Uninstall.exe", 167908, "6067e3d621f1b3f33cf9b29fbee0836f27a3b3b3b1f640edefa5ce69d8cda9ae"),
+            GPUI_NOTICE,
+            RUSTYFILES_NOTICE,
+            THIRD_PARTY,
+            ("peek.exe", 30042624, "9e97a91343bb769f5fa8c97e613fa2dc7cbfc31fcd7239b9672a55bf7f8f2fd3"),
+        ],
+    },
+    Known {
+        id: "native.find",
+        dir: "native/apps/find",
+        exe: "find.exe",
+        arp: "native.Find.Preview_is1",
+        display: "Find Preview",
+        files: &[
+            ("native.json", 334, "2e6dbb8795afa72922390b83ab77a7543abf3d92af844f5546abec16bee0d38b"),
+            ("Uninstall.exe", 155620, "d323818783313966245dc49b1b158a1ea945acd3cffbf0fde186c1a693c9c395"),
+            GPUI_NOTICE,
+            RUSTYFILES_NOTICE,
+            THIRD_PARTY,
+            ("find.exe", 30029824, "b645376ba87098eb1bd7b979e59f77e496516b4caf2c591cfa4440ec16f9bcbe"),
+        ],
+    },
+    Known {
+        id: "native.disk",
+        dir: "native/apps/disk",
+        exe: "disk.exe",
+        arp: "native.Disk.Preview_is1",
+        display: "Disk Preview",
+        files: &[
+            ("native.json", 348, "b32adc8d63c0216485fe04b2fc03fe7fab651fbcdbc8aad7190750d2bb4b6606"),
+            ("Uninstall.exe", 168420, "fadc6a2ebcfe644f4f5422b9a0daa22b204fad36486e465379ac3c01e98f3b56"),
+            GPUI_NOTICE,
+            RUSTYFILES_NOTICE,
+            THIRD_PARTY,
+            ("disk.exe", 30042624, "1cfa835196819e05836337e916258e413e1d683de08532cfa87048e5f17cc287"),
+        ],
+    },
+];

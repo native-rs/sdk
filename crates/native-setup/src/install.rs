@@ -141,11 +141,22 @@ pub fn install(
         return Err("Не найдена папка прежней установки. Файлы не изменены.".into());
     }
     std::fs::create_dir_all(folder).map_err(disk)?;
-    let mut work = crate::payload_tx::Workspace::new(folder)
-        .map_err(|e| format!("Не удалось открыть рабочую папку обновления: {e}"))?;
     let mut existing_arp = open_arp()?;
     let first = existing_arp.is_none();
+    #[cfg(target_pointer_width = "64")]
+    let (earlier, legacy) = match previous(folder, &manifest, !first) {
+        Ok(m) => (m, None),
+        Err(message) if !first => {
+            let import =
+                crate::legacy_companion::Import::open(&manifest, folder).map_err(|_| message)?;
+            (import.prior(), Some(import))
+        }
+        Err(message) => return Err(message),
+    };
+    #[cfg(not(target_pointer_width = "64"))]
     let earlier = previous(folder, &manifest, !first)?;
+    let mut work = crate::payload_tx::Workspace::new(folder)
+        .map_err(|e| format!("Не удалось открыть рабочую папку обновления: {e}"))?;
     if first && !earlier.id.is_empty() {
         return Err("Не найдены сведения о прежней установке. Файлы не изменены.".into());
     }
@@ -217,7 +228,10 @@ pub fn install(
     .map_err(disk)?;
     replacements.push((PathBuf::from(UNINSTALLER), next_uninstaller));
     progress(Step::Closing);
-    let was_running = match win::close_programs(folder, manifest.patient || earlier.patient) {
+    let patient = manifest.patient || earlier.patient;
+    #[cfg(target_pointer_width = "64")]
+    let patient = patient || legacy.is_some();
+    let was_running = match win::close_programs(folder, patient) {
         Ok(closed) => !closed.is_empty(),
         Err(_) => {
             return Err(format!(
@@ -262,6 +276,10 @@ pub fn install(
     crate::payload_tx::apply_then(folder, &mut work, &stale, &replacements, replace,|workspace|{
         if let Some(key)=existing_arp.as_mut() {
             progress(Step::Registering);
+            #[cfg(target_pointer_width = "64")]
+            if let Some(import) = legacy.as_ref() {
+                import.before_registration(&workspace.path.join("previous"), key)?;
+            }
             let result=crate::arp_tx::publish(key,&values(),|before|{
                 let mut file=std::fs::File::create_new(workspace.path.join("arp-before.json"))?;
                 serde_json::to_writer(&mut file,before).map_err(std::io::Error::other)?;
@@ -283,6 +301,12 @@ pub fn install(
         if !values().iter().all(|(k, v)| win::reg_set_raw(arp, k, v)) {
             return Err("Не удалось записать сведения об установке в реестр.".into());
         }
+    }
+    // The historical Start menu shortcut addresses the same binary. A migration is not
+    // permission to replace a user's shortcut or to re-enable their integrations.
+    #[cfg(target_pointer_width = "64")]
+    if legacy.is_some() {
+        return Ok(was_running);
     }
     let link = link(&manifest);
     if let Some(parent) = link.parent() {
