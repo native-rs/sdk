@@ -66,7 +66,7 @@ pub fn reg_set_raw(arp: &str, name: &str, raw: &crate::arp_tx::Raw) -> bool {
 /// the known HKCU Installed Apps entry specified by the verified setup is opened.
 pub(crate) struct ExistingArp(windows::Win32::System::Registry::HKEY);
 impl ExistingArp {
-    pub(crate) fn open(arp: &str) -> std::io::Result<Self> {
+    pub(crate) fn find(arp: &str) -> std::io::Result<Option<Self>> {
         use windows::Win32::System::Registry::{
             HKEY, KEY_QUERY_VALUE, KEY_SET_VALUE, RegOpenKeyExW,
         };
@@ -80,8 +80,12 @@ impl ExistingArp {
                 &mut h,
             )
         };
+        use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND};
+        if e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND {
+            return Ok(None);
+        }
         status(e.0)?;
-        Ok(Self(h))
+        Ok(Some(Self(h)))
     }
 }
 fn status(code: u32) -> std::io::Result<()> {

@@ -131,21 +131,24 @@ pub fn install(
     let manifest = package.manifest.clone();
     let name = &manifest.name;
     let disk = |_| format!("Не удалось записать файлы в {}", folder.display());
+    let open_arp = || {
+        win::ExistingArp::find(&manifest.arp)
+            .map_err(|e| format!("Не удалось открыть сведения о прежней установке: {e}"))
+    };
+    // A missing/unreadable display version is not proof of a first install. In
+    // particular, don't create an alternate folder for an existing registration.
+    if !folder.is_dir() && open_arp()?.is_some() {
+        return Err("Не найдена папка прежней установки. Файлы не изменены.".into());
+    }
     std::fs::create_dir_all(folder).map_err(disk)?;
     let mut work = crate::payload_tx::Workspace::new(folder)
         .map_err(|e| format!("Не удалось открыть рабочую папку обновления: {e}"))?;
-    let first = installed_version(&manifest).is_none();
+    let mut existing_arp = open_arp()?;
+    let first = existing_arp.is_none();
     let earlier = previous(folder, &manifest, !first)?;
-    // Existing SDK installation only: require a writable handle before touching the
-    // payload. Missing/denied entries cannot silently become a new registration.
-    let mut existing_arp = if first && earlier.id.is_empty() {
-        None
-    } else {
-        Some(
-            win::ExistingArp::open(&manifest.arp)
-                .map_err(|e| format!("Не удалось открыть сведения о прежней установке: {e}"))?,
-        )
-    };
+    if first && !earlier.id.is_empty() {
+        return Err("Не найдены сведения о прежней установке. Файлы не изменены.".into());
+    }
     let staging = work.path.join("incoming");
     progress(Step::Copying(0.));
     let files = package

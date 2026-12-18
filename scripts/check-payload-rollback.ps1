@@ -48,6 +48,17 @@ function Snapshot {
     return $values
 }
 $before=Snapshot
+# Even without DisplayVersion the key still exists; /dir cannot turn this into a duplicate install.
+$alias=Join-Path $work 'another-root'
+Remove-ItemProperty -LiteralPath $arp -Name 'DisplayVersion'
+try {
+    WaitProcess $next @('/silent',("/dir={0}" -f $alias)) 1
+    if ((Test-Path -LiteralPath $alias) -or (Get-Item $arp).GetValue('DisplayVersion',$null) -ne $null) {
+        throw 'Missing version was mistaken for a fresh installation'
+    }
+} finally {
+    New-ItemProperty -LiteralPath $arp -Name 'DisplayVersion' -PropertyType String -Value '1.0.0' -Force | Out-Null
+}
 # Real ARP-stage refusal (not a synthetic access-control change): an unusual retained
 # Installed Apps value exceeds the bounded journal. This is read after file publication.
 # Expect exact restoration of the payload and this unmodified typed value.
@@ -127,5 +138,5 @@ if (($legacyBefore|ConvertTo-Json -Compress) -cne ($legacyAfter|ConvertTo-Json -
     (Test-Path -LiteralPath (Join-Path $peekRoot '.native-update-work'))) {throw 'Refusal damaged original 0.1.0'}
 @{os=[Environment]::OSVersion.VersionString;baseline='464e45acd02f2d439414db23b2709c9f49af5260';candidate=$env:GITHUB_SHA;
   oldInstall='pass';lockedLastFileExit=1;snapshotEqual=$true;oldExecutable='pass';retry='pass';uninstall='pass';
-  settingsAndUserFilePreserved=$true;before=$before;after=$after;legacyPeekRefusal='pass';existingArpRefusalAndPayloadRecovery='pass';legacyBefore=$legacyBefore;legacyAfter=$legacyAfter}|ConvertTo-Json -Depth 4|Set-Content rollback-proof.json
+  settingsAndUserFilePreserved=$true;before=$before;after=$after;legacyPeekRefusal='pass';existingArpRefusalAndPayloadRecovery='pass';missingDisplayVersionDoesNotInstallBesideOld='pass';legacyBefore=$legacyBefore;legacyAfter=$legacyAfter}|ConvertTo-Json -Depth 4|Set-Content rollback-proof.json
 Get-Content rollback-proof.json
