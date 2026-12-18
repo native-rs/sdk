@@ -10,7 +10,12 @@ $fixture=Resolve-Path 'target/debug/examples/unregister_fixture.exe'
 function WaitProcess([string]$exe,[string[]]$params,[int]$expected) {
   $p=Start-Process -FilePath $exe -ArgumentList $params -PassThru
   if (!$p.WaitForExit(60000)) { throw "Timeout: $exe" }
-  if ($p.ExitCode -ne $expected) { throw "$exe expected $expected, got $($p.ExitCode)" }
+  if ($p.ExitCode -ne $expected) {
+    $fixtureLog = Join-Path $env:LOCALAPPDATA 'native\setup\native.rollback.fixture.log'
+    if (Test-Path -LiteralPath $fixtureLog) { Get-Content -LiteralPath $fixtureLog | Write-Host }
+    if (Test-Path -LiteralPath $root) { Get-ChildItem -LiteralPath $root -Force | Select-Object Name,Length | Out-String | Write-Host }
+    throw "$exe expected $expected, got $($p.ExitCode)"
+  }
 }
 function Pack([string]$version,[string]$source,[string]$changed) {
   $payload=New-Item -ItemType Directory -Path (Join-Path $work "p-$version")
