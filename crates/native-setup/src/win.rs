@@ -20,8 +20,8 @@ use windows::{
                 TH32CS_SNAPPROCESS,
             },
             Registry::{
-                HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW,
-                RegDeleteKeyW, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW,
+                HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegDeleteKeyW,
+                RegDeleteTreeW, RegGetValueW, RegSetKeyValueW,
             },
             Threading::{
                 GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32,
@@ -48,34 +48,120 @@ fn uninstall_key(arp: &str) -> Vec<u16> {
     ))
 }
 
-pub fn reg_set(arp: &str, name: &str, value: &str) -> bool {
-    let data = wide(value);
-    // Both strings end in NUL and `data` holds exactly the bytes passed as its size.
+pub fn reg_set_raw(arp: &str, name: &str, raw: &crate::arp_tx::Raw) -> bool {
     unsafe {
         RegSetKeyValueW(
             HKEY_CURRENT_USER,
             PCWSTR(uninstall_key(arp).as_ptr()),
             PCWSTR(wide(name).as_ptr()),
-            REG_SZ.0,
-            Some(data.as_ptr().cast()),
-            (data.len() * 2) as u32,
+            raw.kind,
+            Some(raw.bytes.as_ptr().cast()),
+            raw.bytes.len() as u32,
         )
     }
     .is_ok()
 }
 
-pub fn reg_set_number(arp: &str, name: &str, value: u32) -> bool {
-    unsafe {
-        RegSetKeyValueW(
-            HKEY_CURRENT_USER,
-            PCWSTR(uninstall_key(arp).as_ptr()),
-            PCWSTR(wide(name).as_ptr()),
-            REG_DWORD.0,
-            Some(std::ptr::from_ref(&value).cast()),
-            4,
+/// Never create, recursively remove or follow an arbitrary registry command. Only
+/// the known HKCU Installed Apps entry specified by the verified setup is opened.
+pub(crate) struct ExistingArp(windows::Win32::System::Registry::HKEY);
+impl ExistingArp {
+    pub(crate) fn open(arp: &str) -> std::io::Result<Self> {
+        use windows::Win32::System::Registry::{
+            HKEY, KEY_QUERY_VALUE, KEY_SET_VALUE, RegOpenKeyExW,
+        };
+        let mut h = HKEY::default();
+        let e = unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                PCWSTR(uninstall_key(arp).as_ptr()),
+                None,
+                KEY_QUERY_VALUE | KEY_SET_VALUE,
+                &mut h,
+            )
+        };
+        status(e.0)?;
+        Ok(Self(h))
+    }
+}
+fn status(code: u32) -> std::io::Result<()> {
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::from_raw_os_error(code as i32))
+    }
+}
+impl Drop for ExistingArp {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = windows::Win32::System::Registry::RegCloseKey(self.0);
+        }
+    }
+}
+impl crate::arp_tx::Values for ExistingArp {
+    fn get(&mut self, k: &str) -> std::io::Result<Option<crate::arp_tx::Raw>> {
+        use windows::Win32::{
+            Foundation::ERROR_FILE_NOT_FOUND,
+            System::Registry::{REG_VALUE_TYPE, RegQueryValueExW},
+        };
+        let name = wide(k);
+        let k = PCWSTR(name.as_ptr());
+        let mut kind = REG_VALUE_TYPE::default();
+        let mut size = 0u32;
+        let e =
+            unsafe { RegQueryValueExW(self.0, k, None, Some(&mut kind), None, Some(&mut size)) };
+        if e == ERROR_FILE_NOT_FOUND {
+            return Ok(None);
+        }
+        status(e.0)?;
+        if size > 65536 {
+            return Err(std::io::Error::other("unexpectedly large ARP value"));
+        }
+        let mut bytes = vec![0u8; size as usize];
+        let e = unsafe {
+            RegQueryValueExW(
+                self.0,
+                k,
+                None,
+                Some(&mut kind),
+                Some(bytes.as_mut_ptr()),
+                Some(&mut size),
+            )
+        };
+        status(e.0)?;
+        if size as usize > bytes.len() {
+            return Err(std::io::Error::other("ARP value changed size"));
+        }
+        bytes.truncate(size as usize);
+        Ok(Some(crate::arp_tx::Raw {
+            kind: kind.0,
+            bytes,
+        }))
+    }
+    fn put(&mut self, k: &str, v: &crate::arp_tx::Raw) -> std::io::Result<()> {
+        use windows::Win32::System::Registry::{REG_VALUE_TYPE, RegSetValueExW};
+        status(
+            unsafe {
+                RegSetValueExW(
+                    self.0,
+                    PCWSTR(wide(k).as_ptr()),
+                    None,
+                    REG_VALUE_TYPE(v.kind),
+                    Some(&v.bytes),
+                )
+            }
+            .0,
         )
     }
-    .is_ok()
+    fn delete_value(&mut self, k: &str) -> std::io::Result<()> {
+        use windows::Win32::{Foundation::ERROR_FILE_NOT_FOUND, System::Registry::RegDeleteValueW};
+        let e = unsafe { RegDeleteValueW(self.0, PCWSTR(wide(k).as_ptr())) };
+        if e == ERROR_FILE_NOT_FOUND {
+            Ok(())
+        } else {
+            status(e.0)
+        }
+    }
 }
 
 pub fn reg_get(arp: &str, name: &str) -> Option<String> {
@@ -283,5 +369,124 @@ mod tests {
             folder
         ));
         assert!(!inside(folder, folder));
+    }
+}
+
+#[cfg(test)]
+mod arp_tests {
+    use super::*;
+    use crate::{
+        arp_tx::{self, Raw, Values},
+        payload_tx,
+    };
+    use std::{fs, io};
+    use windows::Win32::System::Registry::{
+        HKEY, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_CREATE_KEY_DISPOSITION, REG_CREATED_NEW_KEY,
+        REG_OPTION_VOLATILE, RegCreateKeyExW,
+    };
+
+    struct FailAfterSecond<'a> {
+        store: &'a mut ExistingArp,
+        calls: usize,
+    }
+    impl Values for FailAfterSecond<'_> {
+        fn get(&mut self, k: &str) -> io::Result<Option<Raw>> {
+            self.store.get(k)
+        }
+        fn put(&mut self, k: &str, v: &Raw) -> io::Result<()> {
+            self.store.put(k, v)?;
+            self.calls += 1;
+            if self.calls == 2 {
+                Err(io::Error::other("injected post-write failure"))
+            } else {
+                Ok(())
+            }
+        }
+        fn delete_value(&mut self, k: &str) -> io::Result<()> {
+            self.store.delete_value(k)
+        }
+    }
+
+    #[test]
+    fn actual_hkcu_post_write_failure_restores_old_payload_types_values_and_absence() {
+        let temp = tempfile::tempdir().unwrap();
+        let id = format!(
+            "native.SetupTest.Transient.{}.{}",
+            std::process::id(),
+            temp.path().file_name().unwrap().to_string_lossy()
+        );
+        let key = uninstall_key(&id);
+        let mut h = HKEY::default();
+        let mut disposition = REG_CREATE_KEY_DISPOSITION::default();
+        status(
+            unsafe {
+                RegCreateKeyExW(
+                    HKEY_CURRENT_USER,
+                    PCWSTR(key.as_ptr()),
+                    None,
+                    PCWSTR::null(),
+                    REG_OPTION_VOLATILE,
+                    KEY_QUERY_VALUE | KEY_SET_VALUE,
+                    None,
+                    &mut h,
+                    Some(&mut disposition),
+                )
+            }
+            .0,
+        )
+        .unwrap();
+        let mut store = ExistingArp(h);
+        assert_eq!(
+            disposition, REG_CREATED_NEW_KEY,
+            "Never alter a pre-existing key"
+        );
+        struct Cleanup(Vec<u16>);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                unsafe {
+                    let _ = RegDeleteKeyW(HKEY_CURRENT_USER, PCWSTR(self.0.as_ptr()));
+                }
+            }
+        }
+        let _owned = Cleanup(key);
+        let original = Raw {
+            kind: 3,
+            bytes: vec![0, 255, 1, 0, 9],
+        };
+        store.put("EstimatedSize", &original).unwrap();
+        let foreign = Raw::text("unrelated");
+        store.put("NotOurs", &foreign).unwrap();
+        fs::write(temp.path().join("App.exe"), b"old").unwrap();
+        let mut work = payload_tx::Workspace::new(temp.path()).unwrap();
+        let src = work.path.join("pending-app");
+        fs::write(&src, b"new").unwrap();
+        let val = vec![
+            ("EstimatedSize", Raw::number(21)),
+            ("DisplayVersion", Raw::text("2")),
+        ];
+        let error = payload_tx::apply_then(
+            temp.path(),
+            &mut work,
+            &[],
+            &[("App.exe".into(), src)],
+            |a, b| fs::rename(a, b),
+            |_| {
+                assert_eq!(fs::read(temp.path().join("App.exe")).unwrap(), b"new");
+                let mut failing = FailAfterSecond {
+                    store: &mut store,
+                    calls: 0,
+                };
+                arp_tx::publish(&mut failing, &val, |_| Ok(())).map_err(|e| {
+                    assert!(!e.recovery_incomplete);
+                    e.error
+                })
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.to_string(), "injected post-write failure");
+        assert_eq!(fs::read(temp.path().join("App.exe")).unwrap(), b"old");
+        assert_eq!(store.get("EstimatedSize").unwrap(), Some(original));
+        assert_eq!(store.get("DisplayVersion").unwrap(), None);
+        assert_eq!(store.get("NotOurs").unwrap(), Some(foreign));
     }
 }

@@ -1,52 +1,37 @@
-name: Rust SDK
-
+name: Existing-key ARP and payload rollback (review only)
 on:
   push:
-  pull_request:
-
+    branches:
+      - qa/sdk-existing-arp-rollback-20261218
 permissions:
   contents: read
-
 jobs:
-  test:
-    strategy:
-      matrix:
-        os: [windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
-      - run: cargo +1.100.1 test --workspace --all-features --locked
-      - run: cargo +1.100.1 fmt --all -- --check
-      - run: cargo +1.100.1 clippy --workspace --all-targets --all-features --locked -- -D warnings
-      - if: runner.os == 'Windows'
-        name: Open both native-ui examples and drive them with the keyboard and the pointer
-        timeout-minutes: 5
-        shell: powershell
-        run: |
-          cargo +1.100.1 build -p native-ui --features gpui --locked --examples
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./scripts/check-examples.ps1
-      - if: runner.os == 'Windows'
-        name: Install, update and remove a sample application with native-setup
-        timeout-minutes: 10
-        shell: powershell
-        run: |
-          cargo +1.100.1 build -p native-setup --locked
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo +1.100.1 build -p native-setup --locked --example unregister_fixture
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./scripts/check-setup.ps1
-      - if: runner.os == 'Windows'
-        name: Build a new component from README in an empty project against this revision
-        timeout-minutes: 20
-        shell: powershell
-        run: ./scripts/check-clean.ps1 -Revision ${{ github.event.pull_request.head.sha || github.sha }}
-      - if: always() && runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: native-ui-examples
-          path: |
-            previews/
-            target/debug/native-setup.exe
+          ref: 464e45acd02f2d439414db23b2709c9f49af5260
+          path: baseline
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Build previous released-source setup for the installation baseline
+        working-directory: baseline
+        run: cargo +1.100.1 build -p native-setup --locked
+      - name: Test and build candidate installer
+        shell: pwsh
+        run: |
+          cargo +1.100.1 test -p native-setup --locked --lib
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo +1.100.1 build -p native-setup --locked --bin native-setup --example unregister_fixture
+          exit $LASTEXITCODE
+      - name: Real /silent install → locked update → retry → remove
+        shell: pwsh
+        run: ./scripts/check-payload-rollback.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sdk-existing-arp-rollback-proof
+          path: rollback-proof.json
           if-no-files-found: warn

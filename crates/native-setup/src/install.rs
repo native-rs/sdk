@@ -136,6 +136,16 @@ pub fn install(
         .map_err(|e| format!("Не удалось открыть рабочую папку обновления: {e}"))?;
     let first = installed_version(&manifest).is_none();
     let earlier = previous(folder, &manifest, !first)?;
+    // Existing SDK installation only: require a writable handle before touching the
+    // payload. Missing/denied entries cannot silently become a new registration.
+    let mut existing_arp = if first && earlier.id.is_empty() {
+        None
+    } else {
+        Some(
+            win::ExistingArp::open(&manifest.arp)
+                .map_err(|e| format!("Не удалось открыть сведения о прежней установке: {e}"))?,
+        )
+    };
     let staging = work.path.join("incoming");
     progress(Step::Copying(0.));
     let files = package
@@ -214,42 +224,62 @@ pub fn install(
     };
 
     progress(Step::Replacing);
-    crate::payload_tx::apply(folder, &mut work, &stale, &replacements, replace)
-        .map_err(|e| format!("Не удалось обновить файлы {name}: {e}"))?;
-
-    progress(Step::Registering);
     let exe = folder.join(relative(&manifest.exe).unwrap_or_default());
     let arp = &manifest.arp;
-    let size = installed
-        .files
-        .iter()
-        .filter_map(|f| std::fs::metadata(folder.join(relative(f)?)).ok())
-        .map(|m| m.len())
-        .sum::<u64>();
-    let written = win::reg_set(arp, "DisplayName", &manifest.display)
-        && win::reg_set(arp, "DisplayVersion", &manifest.version)
-        && win::reg_set(arp, "Publisher", "native.")
-        && win::reg_set(arp, "DisplayIcon", &exe.to_string_lossy())
-        && win::reg_set(arp, "InstallLocation", &folder.to_string_lossy())
-        && win::reg_set(
-            arp,
-            "UninstallString",
-            &format!("\"{}\"", uninstaller.display()),
-        )
-        && win::reg_set(
-            arp,
-            "QuietUninstallString",
-            &format!("\"{}\" /silent", uninstaller.display()),
-        )
-        && win::reg_set_number(arp, "NoModify", 1)
-        && win::reg_set_number(arp, "NoRepair", 1)
-        && win::reg_set_number(
-            arp,
-            "EstimatedSize",
-            (size / 1024).min(u64::from(u32::MAX)) as u32,
-        );
-    if !written {
-        return Err("Не удалось записать сведения об установке в реестр.".into());
+    let values = || {
+        use crate::arp_tx::Raw;
+        let size = installed
+            .files
+            .iter()
+            .filter_map(|f| std::fs::metadata(folder.join(relative(f)?)).ok())
+            .map(|m| m.len())
+            .sum::<u64>();
+        vec![
+            ("DisplayName", Raw::text(&manifest.display)),
+            ("DisplayVersion", Raw::text(&manifest.version)),
+            ("Publisher", Raw::text("native.")),
+            ("DisplayIcon", Raw::text(&exe.to_string_lossy())),
+            ("InstallLocation", Raw::text(&folder.to_string_lossy())),
+            (
+                "UninstallString",
+                Raw::text(&format!("\"{}\"", uninstaller.display())),
+            ),
+            (
+                "QuietUninstallString",
+                Raw::text(&format!("\"{}\" /silent", uninstaller.display())),
+            ),
+            ("NoModify", Raw::number(1)),
+            ("NoRepair", Raw::number(1)),
+            (
+                "EstimatedSize",
+                Raw::number((size / 1024).min(u64::from(u32::MAX)) as u32),
+            ),
+        ]
+    };
+    crate::payload_tx::apply_then(folder, &mut work, &stale, &replacements, replace,|workspace|{
+        if let Some(key)=existing_arp.as_mut() {
+            progress(Step::Registering);
+            let result=crate::arp_tx::publish(key,&values(),|before|{
+                let mut file=std::fs::File::create_new(workspace.path.join("arp-before.json"))?;
+                serde_json::to_writer(&mut file,before).map_err(std::io::Error::other)?;
+                file.sync_all()
+            });
+            if let Err(failure)=result {
+                if failure.recovery_incomplete {
+                    workspace.keep_for_recovery();
+                    return Err(std::io::Error::other(format!("Регистрацию не удалось полностью восстановить; прежние значения сохранены в {}: {}",workspace.path.display(),failure.error)));
+                }
+                return Err(failure.error);
+            }
+        }
+        Ok(())
+    }).map_err(|e| format!("Не удалось обновить {name}: {e}"))?;
+    if existing_arp.is_none() {
+        // Fresh install is not covered by the existing-key transaction.
+        progress(Step::Registering);
+        if !values().iter().all(|(k, v)| win::reg_set_raw(arp, k, v)) {
+            return Err("Не удалось записать сведения об установке в реестр.".into());
+        }
     }
     let link = link(&manifest);
     if let Some(parent) = link.parent() {
