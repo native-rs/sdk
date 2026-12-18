@@ -1,0 +1,273 @@
+//! Read-only compatibility evidence for the three official 0.1.0 NSIS companions.
+//! It is not install authorization, a signature, a command source or an ownership claim over a directory.
+
+use native_setup::Manifest;
+use sha2::{Digest, Sha256};
+use std::{
+    ffi::{OsStr, OsString},
+    fs::{File, OpenOptions},
+    io::{self, Read},
+    os::windows::io::AsRawHandle,
+    os::windows::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::{MetadataExt, OpenOptionsExt},
+    },
+    path::{Component, Path, PathBuf, Prefix},
+};
+use windows::{
+    Win32::{
+        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, HANDLE, WIN32_ERROR},
+        Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
+            FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
+            GetFileInformationByHandle,
+        },
+        System::{
+            Com::CoTaskMemFree,
+            Registry::{
+                HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_WOW64_64KEY, REG_OPTION_OPEN_LINK,
+                REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
+            },
+        },
+        UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath},
+    },
+    core::PCWSTR,
+};
+
+// These exact installed payloads, not merely their filenames, were captured from the
+// three SHA-pinned native-rs/path v0.3.5 release assets on disposable Windows.
+type Fingerprint = (&'static str, u64, &'static str);
+struct Known {
+    id: &'static str,
+    dir: &'static str,
+    exe: &'static str,
+    arp: &'static str,
+    display: &'static str,
+    files: &'static [Fingerprint; 6],
+}
+
+include!("legacy_companion_fingerprints.rs");
+
+const ARP_BASE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+
+fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
+    s.as_ref().encode_wide().chain([0]).collect()
+}
+fn status(status: WIN32_ERROR) -> io::Result<()> {
+    if status.0 == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(status.0 as i32))
+    }
+}
+fn invalid() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "unverified legacy installation")
+}
+
+struct Key(HKEY);
+impl Key {
+    fn open(arp: &str) -> io::Result<Option<Self>> {
+        let path = wide(format!(r"{ARP_BASE}\{arp}"));
+        let mut h = HKEY::default();
+        let result = unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                PCWSTR(path.as_ptr()),
+                Some(REG_OPTION_OPEN_LINK.0),
+                KEY_QUERY_VALUE | KEY_WOW64_64KEY,
+                &mut h,
+            )
+        };
+        if result == ERROR_FILE_NOT_FOUND || result == ERROR_PATH_NOT_FOUND {
+            return Ok(None);
+        }
+        status(result)?;
+        Ok(Some(Self(h)))
+    }
+
+    fn text(&self, name: &str) -> io::Result<Option<Vec<u16>>> {
+        let name = wide(name);
+        let mut buf = [0u16; 4096];
+        let mut size = (buf.len() * 2) as u32;
+        let mut kind = REG_VALUE_TYPE::default();
+        let result = unsafe {
+            RegQueryValueExW(
+                self.0,
+                PCWSTR(name.as_ptr()),
+                None,
+                Some(&mut kind),
+                Some(buf.as_mut_ptr().cast()),
+                Some(&mut size),
+            )
+        };
+        if result == ERROR_FILE_NOT_FOUND {
+            return Ok(None);
+        }
+        status(result)?;
+        if kind != REG_SZ || !size.is_multiple_of(2) || size as usize > buf.len() * 2 {
+            return Err(invalid());
+        }
+        let text = &buf[..size as usize / 2];
+        if text.last() != Some(&0) || text[..text.len() - 1].contains(&0) {
+            return Err(invalid());
+        }
+        Ok(Some(text.to_vec()))
+    }
+
+    fn matches(&self, known: &Known, dir: &Path) -> io::Result<bool> {
+        let exe = dir.join(known.exe);
+        let mut quoted_uninstaller = OsString::from("\"");
+        quoted_uninstaller.push(dir.join("Uninstall.exe"));
+        quoted_uninstaller.push("\"");
+        for (name, expected) in [
+            ("DisplayVersion", OsStr::new("0.1.0")),
+            ("DisplayName", OsStr::new(known.display)),
+            ("Publisher", OsStr::new("native.")),
+            ("InstallLocation", dir.as_os_str()),
+            ("DisplayIcon", exe.as_os_str()),
+            ("UninstallString", quoted_uninstaller.as_os_str()),
+        ] {
+            if self.text(name)?.as_deref() != Some(&wide(expected)) {
+                return Ok(false);
+            }
+        }
+        Ok(self.text("QuietUninstallString")?.is_none())
+    }
+}
+impl Drop for Key {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = RegCloseKey(self.0);
+        }
+    }
+}
+
+fn local_app_data() -> io::Result<PathBuf> {
+    let path = unsafe { SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_DONT_VERIFY, None) }
+        .map_err(io::Error::other)?;
+    if path.0.is_null() {
+        return Err(invalid());
+    }
+    let dir = PathBuf::from(unsafe { OsString::from_wide(path.as_wide()) });
+    unsafe { CoTaskMemFree(Some(path.0.cast())) };
+    Ok(dir)
+}
+
+// Do not resolve a directory link, an alternate root or a device path on the
+// strength of registration strings. Hold ordinary directory handles until the
+// scan ends (share read/write, not delete) and reopen the same registry row
+// before reporting. This does not grant durable permission for a later write.
+fn directory_chain(dir: &Path) -> io::Result<Option<Vec<File>>> {
+    let mut parts = dir.components();
+    let Some(Component::Prefix(prefix)) = parts.next() else {
+        return Err(invalid());
+    };
+    if !matches!(prefix.kind(), Prefix::Disk(_)) || parts.next() != Some(Component::RootDir) {
+        return Err(invalid());
+    }
+    let mut current = PathBuf::from(prefix.as_os_str());
+    current.push(r"\");
+    let mut guards = Vec::new();
+    for suffix in std::iter::once(None).chain(parts.map(Some)) {
+        if let Some(part) = suffix {
+            let Component::Normal(name) = part else {
+                return Err(invalid());
+            };
+            current.push(name);
+        }
+        let entry = OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES.0)
+            .share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE).0)
+            .custom_flags((FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS).0)
+            .open(&current);
+        let entry = match entry {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            other => other?,
+        };
+        let info = entry.metadata()?;
+        if !info.is_dir() || info.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+            return Err(invalid());
+        }
+        guards.push(entry);
+    }
+    Ok(Some(guards))
+}
+
+fn checked_file(dir: &Path, &(name, length, digest): &Fingerprint) -> io::Result<File> {
+    let mut file = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ.0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(dir.join(name))?;
+    let info = file.metadata()?;
+    if !info.is_file()
+        || info.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
+        || info.len() != length
+    {
+        return Err(invalid());
+    }
+    let mut identity = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut identity) }
+        .map_err(io::Error::other)?;
+    if identity.nNumberOfLinks != 1 {
+        return Err(invalid());
+    }
+    let mut sha = Sha256::new();
+    if io::copy(&mut (&mut file).take(length + 1), &mut sha)? != length
+        || format!("{:x}", sha.finalize()) != digest
+    {
+        return Err(invalid());
+    }
+    Ok(file)
+}
+
+#[repr(i32)]
+enum Verdict {
+    Exact = 0,
+    NotApplicable = 2,
+    Absent = 3,
+    Blocked = 4,
+}
+
+fn check(known: &Known) -> io::Result<Verdict> {
+    let mut dir = local_app_data()?;
+    // The fingerprint table and Windows Known Folder are the only path inputs.
+    for part in std::iter::once("Programs").chain(known.dir.split('/')) {
+        dir.push(part);
+    }
+    let registered = Key::open(known.arp)?;
+    let directories = directory_chain(&dir)?;
+    match (registered, directories) {
+        (None, None) => Ok(Verdict::Absent),
+        (Some(key), Some(_directories)) if key.matches(known, &dir)? => {
+            let _files = known
+                .files
+                .iter()
+                .map(|f| checked_file(&dir, f))
+                .collect::<io::Result<Vec<_>>>()?;
+            if !Key::open(known.arp)?
+                .is_some_and(|second| second.matches(known, &dir).unwrap_or(false))
+            {
+                return Ok(Verdict::Blocked);
+            }
+            Ok(Verdict::Exact)
+        }
+        _ => Ok(Verdict::Blocked),
+    }
+}
+
+fn select(manifest: &Manifest) -> Option<&'static Known> {
+    KNOWN.iter().find(|row| {
+        manifest.id == row.id
+            && manifest.arp == row.arp
+            && manifest.exe == row.exe
+            && manifest.dir.replace('\\', "/") == row.dir
+            && manifest.display == row.display
+    })
+}
+
+pub(crate) fn run(manifest: &Manifest) -> i32 {
+    select(manifest).map_or(Verdict::NotApplicable, |legacy| {
+        check(legacy).unwrap_or(Verdict::Blocked)
+    }) as i32
+}
