@@ -1,4 +1,4 @@
-name: Real Peek 0.1.0 upgrade gate (isolated; no publish)
+name: Real Peek, Find and Disk 0.1.0 upgrade gate (isolated; no publish)
 on:
   push:
     branches: ['qa/peek-historical-installer-actual']
@@ -46,11 +46,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Stable Hub selector regression' }
       - name: Authenticate original, run both installers and compare the actual profile
         shell: pwsh
-        run: ./qa-review/peek-authentic-gate.ps1 -Scenario ${{ matrix.scenario }}
+        run: |
+          foreach ($n in 'Peek','Find','Disk') {
+            ./qa-review/peek-authentic-gate.ps1 -Name $n -Scenario ${{ matrix.scenario }}
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: peek-evidence-${{ matrix.scenario }}
-          path: ${{ runner.temp }}/peek-gate.json
+          name: companions-evidence-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/*-gate.json
           if-no-files-found: warn
           retention-days: 7

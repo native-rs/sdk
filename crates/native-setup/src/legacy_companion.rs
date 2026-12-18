@@ -1,5 +1,5 @@
-//! Read-only compatibility evidence for the three official 0.1.0 NSIS companions.
-//! It is not install authorization, a signature, a command source or an ownership claim over a directory.
+//! Exact compatibility evidence for three specific historical NSIS products.
+//! A read-only probe is not permission to migrate. The guarded transaction below is separate.
 
 use crate::Manifest;
 use sha2::{Digest, Sha256};
@@ -19,8 +19,8 @@ use windows::{
         Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, HANDLE, WIN32_ERROR},
         Storage::FileSystem::{
             BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
-            FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-            GetFileInformationByHandle,
+            FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
+            FILE_SHARE_WRITE, GetFileInformationByHandle,
         },
         System::{
             Com::CoTaskMemFree,
@@ -193,10 +193,18 @@ fn directory_chain(dir: &Path) -> io::Result<Option<Vec<File>>> {
     Ok(Some(guards))
 }
 
-fn read_fingerprint(dir: &Path, &(name, length, digest): &Fingerprint, allow_rename: bool) -> io::Result<File> {
+fn read_fingerprint(
+    dir: &Path,
+    &(name, length, digest): &Fingerprint,
+    allow_rename: bool,
+) -> io::Result<File> {
     let mut file = OpenOptions::new()
         .read(true)
-        .share_mode(if allow_rename { (FILE_SHARE_READ | FILE_SHARE_DELETE).0 } else { FILE_SHARE_READ.0 })
+        .share_mode(if allow_rename {
+            (FILE_SHARE_READ | FILE_SHARE_DELETE).0
+        } else {
+            FILE_SHARE_READ.0
+        })
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
         .open(dir.join(name))?;
     let info = file.metadata()?;
@@ -285,49 +293,100 @@ impl Import {
     // A very narrow first path. No guessing product identities, other install locations,
     // settings, integration hooks, arbitrary old installers, or legacy versions.
     pub(crate) fn open(manifest: &Manifest, folder: &Path) -> io::Result<Self> {
-        let known = select(manifest).filter(|k| k.id == "native.peek").ok_or_else(invalid)?;
-        if manifest.version != "0.1.1" || !manifest.commands.is_empty() || !manifest.register.is_empty()
-            || !manifest.unregister.is_empty() || !manifest.keep.is_empty() || !manifest.keys.is_empty()
-            || !manifest.links.is_empty() || !manifest.registry.is_empty() || !manifest.obsolete.is_empty()
-            || !manifest.files.is_empty() || !manifest.aumid.is_empty() { return Err(invalid()); }
+        let known = select(manifest).ok_or_else(invalid)?;
+        if manifest.version != "0.1.1"
+            || !manifest.commands.is_empty()
+            || !manifest.register.is_empty()
+            || !manifest.unregister.is_empty()
+            || !manifest.keep.is_empty()
+            || !manifest.keys.is_empty()
+            || !manifest.links.is_empty()
+            || !manifest.registry.is_empty()
+            || !manifest.obsolete.is_empty()
+            || !manifest.files.is_empty()
+            || !manifest.aumid.is_empty()
+        {
+            return Err(invalid());
+        }
         let mut dir = local_app_data()?.join("Programs");
-        for part in known.dir.split('/') { dir.push(part); }
-        if dir != folder { return Err(invalid()); }
+        for part in known.dir.split('/') {
+            dir.push(part);
+        }
+        if dir != folder {
+            return Err(invalid());
+        }
         let dirs = directory_chain(&dir)?.ok_or_else(invalid)?;
         let key = Key::open(known.arp)?.ok_or_else(invalid)?;
-        if !key.matches(known, &dir)? { return Err(invalid()); }
-        let originals = known.files.iter().map(|f| read_fingerprint(&dir, f, true)).collect::<io::Result<Vec<_>>>()?;
-        Ok(Self { known, dir, _directories: dirs, _originals: originals })
+        if !key.matches(known, &dir)? {
+            return Err(invalid());
+        }
+        let originals = known
+            .files
+            .iter()
+            .map(|f| read_fingerprint(&dir, f, true))
+            .collect::<io::Result<Vec<_>>>()?;
+        Ok(Self {
+            known,
+            dir,
+            _directories: dirs,
+            _originals: originals,
+        })
     }
 
     pub(crate) fn prior(&self) -> Manifest {
-        Manifest { id: self.known.id.to_owned(), arp: self.known.arp.to_owned(),
-            files: self.known.files.iter().filter(|(n,_,_)| *n != "Uninstall.exe")
-                .map(|(n,_,_)| n.to_string()).collect(), ..Manifest::default() }
+        Manifest {
+            id: self.known.id.to_owned(),
+            arp: self.known.arp.to_owned(),
+            files: self
+                .known
+                .files
+                .iter()
+                .filter(|(n, _, _)| *n != "Uninstall.exe")
+                .map(|(n, _, _)| n.to_string())
+                .collect(),
+            ..Manifest::default()
+        }
     }
 
-    pub(crate) fn before_registration(&self, backup: &Path, row: &mut crate::win::ExistingArp) -> io::Result<()> {
+    pub(crate) fn before_registration(
+        &self,
+        backup: &Path,
+        row: &mut crate::win::ExistingArp,
+    ) -> io::Result<()> {
         // Check the bytes actually displaced by this transaction: if any ownership
         // assumption has ceased to hold, return an error *inside* the rollback boundary.
         // No other previous filename, including a user's colliding license/notice, is ours.
-        if std::fs::read_dir(backup)?.collect::<io::Result<Vec<_>>>()?.len() != self.known.files.len() {
+        if std::fs::read_dir(backup)?
+            .collect::<io::Result<Vec<_>>>()?
+            .len()
+            != self.known.files.len()
+        {
             return Err(invalid());
         }
-        for f in self.known.files { drop(read_fingerprint(backup, f, true)?); }
+        for f in self.known.files {
+            drop(read_fingerprint(backup, f, true)?);
+        }
         // Verify the typed values on the same live handle used to publish the next
         // entry, rather than trusting an earlier string lookup or executing its command.
         use crate::arp_tx::{Raw, Values};
         let exe = self.dir.join(self.known.exe);
         let un = self.dir.join("Uninstall.exe");
         for (n, v) in [
-            ("DisplayVersion","0.1.0".to_owned()),("DisplayName", self.known.display.to_owned()),
-            ("Publisher","native.".to_owned()), ("InstallLocation",self.dir.to_string_lossy().to_string()),
-            ("DisplayIcon",exe.to_string_lossy().to_string()), ("UninstallString",format!("\"{}\"",un.display())),
+            ("DisplayVersion", "0.1.0".to_owned()),
+            ("DisplayName", self.known.display.to_owned()),
+            ("Publisher", "native.".to_owned()),
+            ("InstallLocation", self.dir.to_string_lossy().to_string()),
+            ("DisplayIcon", exe.to_string_lossy().to_string()),
+            ("UninstallString", format!("\"{}\"", un.display())),
         ] {
-            if row.get(n)? != Some(Raw::text(&v)) { return Err(invalid()); }
+            if row.get(n)? != Some(Raw::text(&v)) {
+                return Err(invalid());
+            }
         }
         let key = Key::open(self.known.arp)?.ok_or_else(invalid)?;
-        if row.get("QuietUninstallString")?.is_some() || !key.matches(self.known,&self.dir)? { return Err(invalid()); }
+        if row.get("QuietUninstallString")?.is_some() || !key.matches(self.known, &self.dir)? {
+            return Err(invalid());
+        }
         Ok(())
     }
 }

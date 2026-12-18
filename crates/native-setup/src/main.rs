@@ -12,7 +12,6 @@
 use native_setup::Manifest;
 use std::path::PathBuf;
 
-
 fn option(arguments: &[String], name: &str) -> Option<PathBuf> {
     arguments
         .iter()

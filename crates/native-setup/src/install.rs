@@ -147,7 +147,8 @@ pub fn install(
     let (earlier, legacy) = match previous(folder, &manifest, !first) {
         Ok(m) => (m, None),
         Err(message) if !first => {
-            let import = crate::legacy_companion::Import::open(&manifest, folder).map_err(|_| message)?;
+            let import =
+                crate::legacy_companion::Import::open(&manifest, folder).map_err(|_| message)?;
             (import.prior(), Some(import))
         }
         Err(message) => return Err(message),
@@ -227,7 +228,10 @@ pub fn install(
     .map_err(disk)?;
     replacements.push((PathBuf::from(UNINSTALLER), next_uninstaller));
     progress(Step::Closing);
-    let was_running = match win::close_programs(folder, manifest.patient || earlier.patient) {
+    let patient = manifest.patient || earlier.patient;
+    #[cfg(target_pointer_width = "64")]
+    let patient = patient || legacy.is_some();
+    let was_running = match win::close_programs(folder, patient) {
         Ok(closed) => !closed.is_empty(),
         Err(_) => {
             return Err(format!(
@@ -301,7 +305,9 @@ pub fn install(
     // The historical Start menu shortcut addresses the same binary. A migration is not
     // permission to replace a user's shortcut or to re-enable their integrations.
     #[cfg(target_pointer_width = "64")]
-    if legacy.is_some() { return Ok(was_running); }
+    if legacy.is_some() {
+        return Ok(was_running);
+    }
     let link = link(&manifest);
     if let Some(parent) = link.parent() {
         let _ = std::fs::create_dir_all(parent);

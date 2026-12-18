@@ -1,4 +1,6 @@
-use serde::{Deserialize,Serialize}; use std::io::Read;
+#![allow(dead_code)] // Hub release data types copied below from the immutable v0.6.8 selector.
+use serde::{Deserialize, Serialize};
+use std::io::Read;
 pub fn number(s: &str) -> Option<[u32; 3]> {
     if s.split('.').any(|p| {
         p.is_empty()
@@ -43,13 +45,20 @@ impl Channel {
     // Both selectors resolve the same full Path installer. The old registration
     // needs a separate, interactive installation rather than a silent upgrade.
     pub(crate) fn for_installed_path(current_layout: bool) -> Self {
-        if current_layout { Self::Rebuilt } else { Self::Legacy }
+        if current_layout {
+            Self::Rebuilt
+        } else {
+            Self::Legacy
+        }
     }
 }
 
 // Only offer an explicit switch away from a recognised old installation.
 pub(crate) fn path_switch_allowed(old: &str, old_is_full: bool, candidate: &str) -> bool {
-    !old_is_full && number(old).zip(number(candidate)).is_some_and(|(old, full)| full > old)
+    !old_is_full
+        && number(old)
+            .zip(number(candidate))
+            .is_some_and(|(old, full)| full > old)
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -171,14 +180,21 @@ fn select(t: &Target, source: impl Read) -> Result<Option<Offer>> {
         } else {
             r.tag_name.strip_prefix('v')
         };
-        let Some(tag) = tag.filter(|tag| number(tag).is_some()) else { continue };
+        let Some(tag) = tag.filter(|tag| number(tag).is_some()) else {
+            continue;
+        };
         let v = if tools {
             let prefix = t.name("")?.trim_end_matches("-x64.exe").to_owned();
             let mut versions = r.assets.iter().filter_map(|a| {
-                a.name.strip_prefix(&prefix)?.strip_suffix("-x64.exe").filter(|v| number(v).is_some())
+                a.name
+                    .strip_prefix(&prefix)?
+                    .strip_suffix("-x64.exe")
+                    .filter(|v| number(v).is_some())
             });
             let Some(v) = versions.next() else { continue };
-            if versions.next().is_some() { return Err(UNVERIFIED); }
+            if versions.next().is_some() {
+                return Err(UNVERIFIED);
+            }
             v.to_owned()
         } else {
             tag.to_owned()
@@ -241,8 +257,99 @@ fn select(t: &Target, source: impl Read) -> Result<Option<Offer>> {
     Ok(best)
 }
 
-
-fn main(){
-use serde_json::{json,Value};let mut feed:Vec<Value>=serde_json::from_slice(include_bytes!("../../../qa-review/hub-snapshot.json")).unwrap();let next=json!({"tag_name":"v0.3.73","draft":false,"prerelease":false,"assets":[{"name":"Path-Rebuilt-Preview-Setup-0.3.73.exe","id":900001,"size":12345,"state":"uploaded","digest":format!("sha256:{}","1".repeat(64))},{"name":"Path-Rebuilt-Preview-Setup-0.3.73.exe.sha256","id":900002,"size":120,"state":"uploaded","digest":format!("sha256:{}","2".repeat(64))}]});
-feed.retain(|r|r["tag_name"]!="v0.3.73");feed.insert(0,next);let data=serde_json::to_vec(&feed).unwrap();for (version,channel,migration) in [("0.0.0",Channel::for_fresh_install("native.path"),false),("0.3.5",Channel::for_installed_path(false),true),("0.3.71",Channel::for_installed_path(true),false),("0.3.72",Channel::for_installed_path(true),false)] {let t=Target{id:"native.path".into(),version:version.into(),channel};let o=select(&t,data.as_slice()).unwrap().unwrap();assert_eq!(o.version,"0.3.73");assert_eq!(o.asset,900001);assert_eq!(o.migration,migration);println!("Hub .68: {version} -> {} migration={} fresh={}", o.name, o.migration,o.fresh);}
-let target=Target{id:"native.path".into(),version:"0.3.73".into(),channel:Channel::Rebuilt};assert!(select(&target,data.as_slice()).unwrap().is_none());feed[0]["assets"][0]["digest"]=Value::Null;let data=serde_json::to_vec(&feed).unwrap();assert!(select(&Target{version:"0.3.72".into(),..target},data.as_slice()).is_err());println!("Hub .68: same version ignored; missing server digest rejected even with .sha256");}
+fn main() {
+    use serde_json::{Value, json};
+    let mut feed: Vec<Value> =
+        serde_json::from_slice(include_bytes!("../../../qa-review/hub-snapshot.json")).unwrap();
+    let next = json!({"tag_name":"v0.3.73","draft":false,"prerelease":false,"assets":[{"name":"Path-Rebuilt-Preview-Setup-0.3.73.exe","id":900001,"size":12345,"state":"uploaded","digest":format!("sha256:{}","1".repeat(64))},{"name":"Path-Rebuilt-Preview-Setup-0.3.73.exe.sha256","id":900002,"size":120,"state":"uploaded","digest":format!("sha256:{}","2".repeat(64))}]});
+    feed.retain(|r| r["tag_name"] != "v0.3.73");
+    feed.insert(0, next);
+    let data = serde_json::to_vec(&feed).unwrap();
+    for (version, channel, migration) in [
+        ("0.0.0", Channel::for_fresh_install("native.path"), false),
+        ("0.3.5", Channel::for_installed_path(false), true),
+        ("0.3.71", Channel::for_installed_path(true), false),
+        ("0.3.72", Channel::for_installed_path(true), false),
+    ] {
+        let t = Target {
+            id: "native.path".into(),
+            version: version.into(),
+            channel,
+        };
+        let o = select(&t, data.as_slice()).unwrap().unwrap();
+        assert_eq!(o.version, "0.3.73");
+        assert_eq!(o.asset, 900001);
+        assert_eq!(o.migration, migration);
+        println!(
+            "Hub .68: {version} -> {} migration={} fresh={}",
+            o.name, o.migration, o.fresh
+        );
+    }
+    let target = Target {
+        id: "native.path".into(),
+        version: "0.3.73".into(),
+        channel: Channel::Rebuilt,
+    };
+    assert!(select(&target, data.as_slice()).unwrap().is_none());
+    let mut group = json!({"tag_name":"light-v0.3.6","draft":false,"prerelease":false,"assets":[]});
+    for (i, n) in ["Peek", "Find", "Disk"].iter().enumerate() {
+        let id = format!("native.{}", n.to_lowercase());
+        let target = Target {
+            id: id.clone(),
+            version: "0.1.0".into(),
+            channel: Channel::for_fresh_install(&id),
+        };
+        let name = format!("{n}-Preview-Setup-0.1.1-x64.exe");
+        for (off, suffix) in [(0, ""), (10, ".sha256")] {
+            group["assets"].as_array_mut().unwrap().push(json!({"name":format!("{name}{suffix}"),"id":950101+i+off,"state":"uploaded","size":10,"digest":format!("sha256:{}","3".repeat(64))}));
+        }
+        let mut f = feed.clone();
+        f.insert(0, group.clone());
+        let input = serde_json::to_vec(&f).unwrap();
+        let upgraded = select(&target, input.as_slice()).unwrap().unwrap();
+        assert_eq!(upgraded.name, name);
+        assert_eq!(upgraded.asset, 950101 + i as u64);
+        assert!(
+            select(
+                &Target {
+                    version: "0.1.1".into(),
+                    ..target.clone()
+                },
+                input.as_slice()
+            )
+            .unwrap()
+            .is_none()
+        );
+        let qa = group["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| {
+                let mut a = a.clone();
+                a["name"] = json!(a["name"].as_str().unwrap().replace("-Preview-", "-QA-"));
+                a
+            })
+            .collect::<Vec<_>>();
+        let mut badfeed = feed.clone();
+        badfeed.insert(
+            0,
+            json!({"tag_name":"light-v0.3.6","draft":false,"prerelease":false,"assets":qa}),
+        );
+        let old = serde_json::to_vec(&badfeed).unwrap();
+        assert!(select(&target, old.as_slice()).unwrap().is_none());
+        println!("Hub .68: {id} selects {name} once; rejects QA-only filename");
+    }
+    feed[0]["assets"][0]["digest"] = Value::Null;
+    let data = serde_json::to_vec(&feed).unwrap();
+    assert!(
+        select(
+            &Target {
+                version: "0.3.72".into(),
+                ..target
+            },
+            data.as_slice()
+        )
+        .is_err()
+    );
+    println!("Hub .68: same version ignored; missing server digest rejected even with .sha256");
+}
