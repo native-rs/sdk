@@ -21,6 +21,8 @@ use std::{
 pub mod install;
 #[cfg(windows)]
 mod mark;
+#[cfg(any(test, windows))]
+mod payload_tx;
 #[cfg(windows)]
 pub mod ui;
 #[cfg(windows)]

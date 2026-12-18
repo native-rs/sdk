@@ -85,12 +85,16 @@ fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
     result
 }
 
-/// What the earlier version installed, or the name of another application that owns the folder.
-fn previous(folder: &Path, id: &str) -> Result<Manifest, String> {
-    match Package::open(&folder.join(UNINSTALLER)) {
-        Ok(Some(package)) if package.manifest.id != id => Err(package.manifest.name),
-        Ok(Some(package)) => Ok(package.manifest),
-        _ => Ok(Manifest::default()),
+/// A live installation is identified by its uninstaller, not by an EXE filename.
+fn previous(folder: &Path, manifest: &Manifest, registered: bool) -> Result<Manifest, String> {
+    let own = folder.join(UNINSTALLER);
+    match std::fs::symlink_metadata(&own) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !registered => Ok(Manifest::default()),
+        Ok(meta) if meta.is_file() => match Package::open(&own) {
+            Ok(Some(p)) if p.is_uninstaller() && p.manifest.id == manifest.id && p.manifest.arp.eq_ignore_ascii_case(&manifest.arp) => Ok(p.manifest),
+            _ => Err("Не удалось подтвердить, что прежняя установка принадлежит этому приложению. Файлы не изменены.".into()),
+        },
+        _ => Err("Не удалось проверить прежнюю установку. Файлы не изменены.".into()),
     }
 }
 
@@ -128,10 +132,11 @@ pub fn install(
     let name = &manifest.name;
     let disk = |_| format!("Не удалось записать файлы в {}", folder.display());
     std::fs::create_dir_all(folder).map_err(disk)?;
-    let earlier = previous(folder, &manifest.id)
-        .map_err(|other| format!("В этой папке уже установлен {other}. Выбери другую папку."))?;
-    let staging = folder.join(STAGING);
-    let _ = std::fs::remove_dir_all(&staging);
+    let mut work = crate::payload_tx::Workspace::new(folder)
+        .map_err(|e| format!("Не удалось открыть рабочую папку обновления: {e}"))?;
+    let first = installed_version(&manifest).is_none();
+    let earlier = previous(folder, &manifest, !first)?;
+    let staging = work.path.join("incoming");
     progress(Step::Copying(0.));
     let files = package
         .extract(&staging, |share| progress(Step::Copying(share)))
@@ -142,11 +147,66 @@ pub fn install(
             _ => disk(e),
         })?;
 
+    let key = |name: &str| name.replace('\\', "/").to_lowercase();
+    let names = |rows: &[String]| {
+        rows.iter()
+            .map(|f| key(f))
+            .collect::<std::collections::HashSet<_>>()
+    };
+    let next_files = names(&files);
+    let old_files = names(&earlier.files);
+    let keep = names(&manifest.keep);
+    let user_file = |file: &str| keep.contains(&key(file));
+    let payload_name = |name: &str| {
+        let rel = relative(name).ok_or("Недопустимое имя в пакете установки.")?;
+        if rel
+            .components()
+            .next()
+            .is_some_and(|c| c.as_os_str().eq_ignore_ascii_case(UNINSTALLER))
+        {
+            return Err("Служебное имя в пакете установки.");
+        }
+        Ok(rel)
+    };
+    // Only delete files the previous uninstaller actually owned. An obsolete name
+    // by itself cannot identify a user's file at the same path.
+    let stale = earlier
+        .files
+        .iter()
+        .filter(|f| !next_files.contains(&key(f)) && !user_file(f))
+        .map(|f| payload_name(f))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut replacements = Vec::new();
+    for file in &files {
+        let rel = payload_name(file)?;
+        let target = folder.join(&rel);
+        if target.is_file() {
+            if user_file(file) {
+                continue;
+            }
+            if !old_files.contains(&key(file)) {
+                return Err(format!(
+                    "В папке уже есть посторонний файл {file}. Установка остановлена."
+                ));
+            }
+        }
+        replacements.push((rel.clone(), staging.join(rel)));
+    }
+    let mut installed = manifest.clone();
+    installed.files = files.into_iter().filter(|f| !user_file(f)).collect();
+    let uninstaller = folder.join(UNINSTALLER);
+    let next_uninstaller = work.path.join("pending-uninstaller");
+    pack_uninstaller(
+        &mut package.program().map_err(disk)?,
+        &installed,
+        &next_uninstaller,
+    )
+    .map_err(disk)?;
+    replacements.push((PathBuf::from(UNINSTALLER), next_uninstaller));
     progress(Step::Closing);
     let was_running = match win::close_programs(folder, manifest.patient || earlier.patient) {
         Ok(closed) => !closed.is_empty(),
         Err(_) => {
-            let _ = std::fs::remove_dir_all(&staging);
             return Err(format!(
                 "{name} ещё не закончил работу. Дождись её окончания и повтори установку."
             ));
@@ -154,46 +214,9 @@ pub fn install(
     };
 
     progress(Step::Replacing);
-    // Windows folders ignore case, and a file of the earlier version may now be a folder
-    // or the other way round, so the earlier files go first.
-    let kept = |name: &str| {
-        let name = name.replace('\\', "/").to_lowercase();
-        files.iter().any(|f| f.to_lowercase() == name)
-    };
-    let same_file = |a: &str, b: &str| {
-        a.replace('\\', "/").to_lowercase() == b.replace('\\', "/").to_lowercase()
-    };
-    let user_file = |file: &str| manifest.keep.iter().any(|k| same_file(k, file));
-    for stale in earlier
-        .files
-        .iter()
-        .chain(&manifest.obsolete)
-        .filter(|f| !kept(f) && !user_file(f))
-    {
-        remove_file_and_empty_parents(folder, stale);
-    }
-    for file in &files {
-        let relative = relative(file).ok_or("Файл установки повреждён. Скачай его заново.")?;
-        let target = folder.join(&relative);
-        if user_file(file) && target.exists() {
-            continue;
-        }
-        if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent).map_err(disk)?;
-        }
-        replace(&staging.join(&relative), &target)
-            .map_err(|_| format!("Не удалось заменить {file}. Закрой {name} и повтори."))?;
-    }
-    let _ = std::fs::remove_dir_all(&staging);
+    crate::payload_tx::apply(folder, &mut work, &stale, &replacements, replace)
+        .map_err(|e| format!("Не удалось обновить файлы {name}: {e}"))?;
 
-    let mut installed = manifest.clone();
-    installed.files = files.into_iter().filter(|f| !user_file(f)).collect();
-    let uninstaller = folder.join(UNINSTALLER);
-    let program = package.program().map_err(disk)?;
-    let mut program = program;
-    pack_uninstaller(&mut program, &installed, &uninstaller).map_err(disk)?;
-
-    let first = installed_version(&manifest).is_none();
     progress(Step::Registering);
     let exe = folder.join(relative(&manifest.exe).unwrap_or_default());
     let arp = &manifest.arp;
