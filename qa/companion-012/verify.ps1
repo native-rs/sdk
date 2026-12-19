@@ -65,7 +65,7 @@ try {
     find='13cdadf59c6dd019990254e9e7f9817e26c753a062292851bd18b2af72ca5b4b'
     disk='efcf8123a64029f65d3c8cc9f34d51d4f299f5a659422dedb729361b9bdd03ea'
     }[$slug]
-    if($rec.candidate_sha -cne $sealedSha -or $Baseline -cne 'sdk'){throw 'Not the exact previously built release candidate'}
+    if($rec.candidate_sha -cne $sealedSha){throw 'Not the exact previously built release candidate'}
     if($rec.candidate_sha -cne $ap[0].sha256) {throw 'Downloaded bytes mismatch sealed installer'}
     $old=Join-Path $env:RUNNER_TEMP "$Name-Preview-Setup-$previous-x64.exe"
     Invoke-WebRequest "https://github.com/native-rs/path/releases/download/$oldTag/$Name-Preview-Setup-$previous-x64.exe" -OutFile $old

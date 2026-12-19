@@ -1,0 +1,67 @@
+name: Final proof for prebuilt Peek, Find and Disk 0.1.2
+on:
+  push:
+    branches: ['qa/companion-012-final-proof']
+permissions: { contents: read, actions: read }
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify the original package job and pinned existing artifact; never rebuild
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/native-rs/sdk/actions/runs/50469727070 | jq -e '.head_sha == "234f6c3c22c1a514e40a47a98b5ce05ec413925b" and .path == ".github/workflows/companion-012-package.yml" and .repository.full_name == "native-rs/sdk" and .head_repository.full_name == "native-rs/sdk"'
+          gh api repos/native-rs/sdk/actions/jobs/155727771832 | jq -e '.run_id == 50469727070 and .name == "package" and .conclusion == "success"'
+          gh api repos/native-rs/sdk/actions/artifacts/17303420043 | jq -e '.workflow_run.id == 50469727070 and .workflow_run.head_sha == "234f6c3c22c1a514e40a47a98b5ce05ec413925b" and (.expired | not) and .size_in_bytes == 21080473 and .digest == "sha256:b315a2d5fa5aeed9b798d8f92b8f4bca3d01213ec883be6084bc38b2f46abfd0" and .name == "candidate-companions-012-234f6c3c22c1a514e40a47a98b5ce05ec413925b"'
+          gh api repos/native-rs/sdk/actions/artifacts/17303420043/zip > "$RUNNER_TEMP/known.zip"
+          python3 qa/companion-012/verify-original-archive.py "$RUNNER_TEMP/known.zip" "$RUNNER_TEMP/candidate"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-candidate-companions-012-${{ github.sha }}
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error
+          retention-days: 7
+  exercise-final-files:
+    needs: package
+    runs-on: windows-2025
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {from: nsis, scenario: normal}
+          - {from: nsis, scenario: locked}
+          - {from: nsis, scenario: modified}
+          - {from: sdk, scenario: normal}
+          - {from: sdk, scenario: locked}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-candidate-companions-012-${{ github.sha }}
+          path: ${{ runner.temp }}/candidate
+      - name: Run exact files over both historical versions and test installed app UI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($n in 'Peek','Find','Disk'){
+            ./qa/companion-012/verify.ps1 -Name $n -Scenario ${{ matrix.scenario }} -Baseline ${{ matrix.from }}
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: companion-012-final-proof-${{ matrix.from }}-${{ matrix.scenario }}
+          path: |
+            ${{ runner.temp }}/*-gate.json
+            ${{ runner.temp }}/*-evidence/*.json
+            ${{ runner.temp }}/*-evidence/*.png
+          retention-days: 7
+          if-no-files-found: warn
