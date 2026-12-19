@@ -13,7 +13,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Peek.Preview_is1",
         display: "Peek Preview",
         from: "0.1.0",
-        to: "0.1.1",
+        to: &["0.1.1"],
         register: &[],
         unregister: &[],
         files: &[
@@ -32,7 +32,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Find.Preview_is1",
         display: "Find Preview",
         from: "0.1.0",
-        to: "0.1.1",
+        to: &["0.1.1"],
         register: &[],
         unregister: &[],
         files: &[
@@ -51,7 +51,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Disk.Preview_is1",
         display: "Disk Preview",
         from: "0.1.0",
-        to: "0.1.1",
+        to: &["0.1.1"],
         register: &[],
         unregister: &[],
         files: &[
@@ -72,7 +72,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Run.Preview_is1",
         display: "Run Preview",
         from: "0.2.0",
-        to: "0.2.2",
+        to: &["0.2.2"],
         register: &["--native-register"],
         unregister: &["--native-unregister"],
         files: &[
@@ -90,7 +90,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Hub.Preview_is1",
         display: "Hub Preview",
         from: "0.6.0",
-        to: "0.6.9",
+        to: &["0.6.9", "0.6.10"],
         register: &["--native-register"],
         unregister: &["--native-remove-startup"],
         files: &[
@@ -108,7 +108,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Hub.Preview_is1",
         display: "Hub Preview",
         from: "0.6.1",
-        to: "0.6.9",
+        to: &["0.6.9", "0.6.10"],
         register: &["--native-register"],
         unregister: &["--native-remove-startup"],
         files: &[
@@ -126,7 +126,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Hub.Preview_is1",
         display: "Hub Preview",
         from: "0.6.2",
-        to: "0.6.9",
+        to: &["0.6.9", "0.6.10"],
         register: &["--native-register"],
         unregister: &["--native-remove-startup"],
         files: &[
@@ -144,7 +144,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Hub.Preview_is1",
         display: "Hub Preview",
         from: "0.6.3",
-        to: "0.6.9",
+        to: &["0.6.9", "0.6.10"],
         register: &["--native-register"],
         unregister: &["--native-remove-startup"],
         files: &[

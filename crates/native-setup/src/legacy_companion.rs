@@ -44,7 +44,7 @@ struct Known {
     arp: &'static str,
     display: &'static str,
     from: &'static str,
-    to: &'static str,
+    to: &'static [&'static str],
     register: &'static [&'static str],
     unregister: &'static [&'static str],
     files: &'static [Fingerprint],
@@ -321,7 +321,7 @@ impl Import {
     // settings, integration hooks, arbitrary old installers, or legacy versions.
     pub(crate) fn open(manifest: &Manifest, folder: &Path) -> io::Result<Self> {
         let known = select(manifest)?.ok_or_else(invalid)?;
-        if manifest.version != known.to
+        if !known.to.contains(&manifest.version.as_str())
             || !manifest.commands.is_empty()
             || manifest.register != known.register
             || manifest.unregister != known.unregister
