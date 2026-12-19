@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: native-rs/sdk
-          ref: e2d6e09a8954c1844f04bc9660c67578fbaf4be6
+          ref: ce83cf32bd270f14505bee9d480e92d883aa3488
           path: setup-sdk
           persist-credentials: false
       - uses: actions/checkout@v4

@@ -46,8 +46,9 @@ try {
     $output=Join-Path $env:RUNNER_TEMP 'candidate'
     $receipt=Get-Content -Raw -LiteralPath (Join-Path $output 'evidence/build.json')|ConvertFrom-Json
     if($receipt.runtime_sdk -cne '464e45acd02f2d439414db23b2709c9f49af5260' -or
-       $receipt.setup_sdk -cne 'e2d6e09a8954c1844f04bc9660c67578fbaf4be6' -or
+       $receipt.setup_sdk -cne 'ce83cf32bd270f14505bee9d480e92d883aa3488' -or
        $receipt.path_source -cne 'd49ccd143b3ac7ad960e4a653acfdcdd7e24ab31'){throw 'Unreviewed source pin'}
+    if($receipt.includes_approved_setup_visual_fix -ne $true){throw 'Missing the reviewed installer UI in the seal'}
     $ap=@($receipt.apps|Where-Object {$_.slug -ceq $slug})
     if($ap.Count -ne 1 -or $ap[0].release_name -cne "$Name-Preview-Setup-0.1.1-x64.exe") {throw 'Expected exactly one Hub-compatible candidate'}
     $candidate=Join-Path (Join-Path $output 'release-assets') $ap[0].release_name

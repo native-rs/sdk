@@ -7,8 +7,10 @@ $app=(Resolve-Path 'app-source').Path; $sdk=(Resolve-Path 'setup-sdk').Path; $rt
 $ref=GitOut $app HEAD
 $runtime=GitOut $rt HEAD; $setup=GitOut $sdk HEAD
 if($ref -cne 'd49ccd143b3ac7ad960e4a653acfdcdd7e24ab31' -or
-   $runtime -cne '464e45acd02f2d439414db23b2709c9f49af5260' -or $setup -cne 'e2d6e09a8954c1844f04bc9660c67578fbaf4be6' -or
+   $runtime -cne '464e45acd02f2d439414db23b2709c9f49af5260' -or $setup -cne 'ce83cf32bd270f14505bee9d480e92d883aa3488' -or
    (GitOut $design HEAD) -cne '2ad196d9a4d106831f4df29f02643071a7b9f803'){throw 'Only immutable reviewed sources'}
+if ((GitOut $sdk 'HEAD:crates/native-setup/src/ui.rs') -cne '28c238649f51aefa707e75f24e7af73983ee8665') {throw 'Expected reviewed installer UI: crates/native-setup/src/ui.rs'}
+if ((GitOut $sdk 'HEAD:crates/native-setup/src/ui/launch.rs') -cne '63bd14c5211ae8105a552def4f70499e8311f224') {throw 'Expected reviewed installer UI: crates/native-setup/src/ui/launch.rs'}
 foreach($tree in 'crates/native-ui','crates/native-contracts','Cargo.lock'){
     if((GitOut $sdk "HEAD:$tree") -cne (GitOut $rt "HEAD:$tree")){throw "Application ABI data differs: $tree"}
 }
@@ -60,7 +62,7 @@ $rows=@(foreach($a in $contract.apps){
 if($rows.Count -ne 3 -or @(Get-ChildItem $assets -File).Count -ne 6){throw 'Proposed delivery must be exactly three installers and their three sidecars'}
 [ordered]@{
   schema=1; kind='review-only'; path_source=$ref; runtime_sdk=$runtime; setup_sdk=$setup; design=(GitOut $design HEAD);
-  setup_stub_sha256=(Sha $packer); apps=$rows; includes_approved_setup_visual_fix=$false;
+  setup_stub_sha256=(Sha $packer); apps=$rows; includes_approved_setup_visual_fix=$true;
   proposed_release=[ordered]@{ repository='native-rs/path'; tag_name='light-v0.3.6'; prerelease=$false; make_latest='false'; published=$false }
 }|ConvertTo-Json -Depth 8|Set-Content (Join-Path $evidence 'build.json') -Encoding utf8NoBOM
 Copy-Item (Join-Path $env:RUNNER_TEMP 'clean-smoke/results.json') (Join-Path $evidence 'clean.json')
