@@ -285,6 +285,30 @@ pub fn run(manifest: &Manifest) -> i32 {
 }
 
 #[cfg(target_pointer_width = "64")]
+fn target_allowed(known: &Known, version: &str) -> bool {
+    version == known.to
+        || (known.id == "native.run"
+            && known.from == "0.2.0"
+            && known.to == "0.2.2"
+            && version == "0.2.3")
+}
+
+#[cfg(all(test, target_pointer_width = "64"))]
+#[test]
+fn historical_run_allows_only_audited_release_targets() {
+    let run = KNOWN.iter().find(|row| row.id == "native.run").unwrap();
+    assert!(target_allowed(run, "0.2.2"));
+    assert!(target_allowed(run, "0.2.3"));
+    for version in ["0.2.1", "0.2.30", "0.2.4", "0.2.3-beta"] {
+        assert!(!target_allowed(run, version));
+    }
+    for companion in KNOWN.iter().filter(|row| row.id != "native.run") {
+        assert!(target_allowed(companion, "0.1.1"));
+        assert!(!target_allowed(companion, "0.2.3"));
+    }
+}
+
+#[cfg(target_pointer_width = "64")]
 pub(crate) struct Import {
     known: &'static Known,
     dir: PathBuf,
@@ -298,7 +322,7 @@ impl Import {
     // settings, integration hooks, arbitrary old installers, or legacy versions.
     pub(crate) fn open(manifest: &Manifest, folder: &Path) -> io::Result<Self> {
         let known = select(manifest).ok_or_else(invalid)?;
-        if manifest.version != known.to
+        if !target_allowed(known, &manifest.version)
             || !manifest.commands.is_empty()
             || manifest.register != known.register
             || manifest.unregister != known.unregister
