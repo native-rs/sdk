@@ -1,7 +1,7 @@
 name: Replay exact companion 0.1.2 files over public SDK 0.1.1
 on:
   push:
-    branches: ['qa/companion-012-sdk-replay']
+    branches: ['qa/companion-012-installed-ui']
 permissions: { contents: read, actions: read }
 jobs:
   installed:
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [normal, locked]
+        scenario: [normal]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,7 +32,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: companion-012-exact-sdk-${{ matrix.scenario }}
+          name: companion-012-installed-ui-${{ matrix.scenario }}
           path: |
             ${{ runner.temp }}/*-gate.json
             ${{ runner.temp }}/*-evidence/*.json

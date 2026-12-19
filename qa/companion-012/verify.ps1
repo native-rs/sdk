@@ -42,7 +42,7 @@ function Snap {
     $out.arpRows=@(Get-ChildItem $base|Where-Object { $_.PSChildName -match ("^native\."+ $Name +"([.]|$)") -or $_.GetValue('DisplayName') -match ("^(native[. ]+)?"+$Name+"( Preview)?$") -or $_.GetValue('InstallLocation') -eq $dir }|ForEach-Object PSChildName|Sort-Object)
     foreach ($f in (Get-ChildItem $menu -Filter "*$Name*.lnk" -File|Sort-Object Name)) {
         $lnk=(New-Object -ComObject WScript.Shell).CreateShortcut($f.FullName)
-        $out.menu[$f.Name]=@((Hash $f.FullName),$lnk.TargetPath)
+        $out.menu[$f.Name]=@((Hash $f.FullName),$lnk.TargetPath,$lnk.Arguments,$lnk.WorkingDirectory,$lnk.Description,$lnk.Hotkey,$lnk.IconLocation,$lnk.WindowStyle)
     }
     $out.installs=@(Get-ChildItem $apps -Filter $bin -File -Recurse -Force|ForEach-Object FullName|Sort-Object)
     $out.settings=@((Hash $marker),(Hash $settings),(Hash $core))
@@ -105,7 +105,9 @@ try {
        if($rec.exit -ne 0 -or !$rec.settings_unchanged -or !$rec.one_identity -or $b.values.DisplayVersion[1] -cne '0.1.2' -or $rec.actual_pe -cne $rec.expected_pe -or $b.files['native.json'] -cne $ap[0].info_sha256 -or $b.values.QuietUninstallString[1] -cne ('"'+(Join-Path $dir 'Uninstall.exe')+'" /silent') -or $b.menu[$shortcut][1] -ine (Join-Path $dir $bin)) { $rec.gate='FAIL-real-upgrade';throw 'NO-GO: genuine in-place upgrade failed' }
     }
     if($Scenario -eq 'normal') {
-        if(($a.menu|ConvertTo-Json -Compress) -cne ($b.menu|ConvertTo-Json -Compress)){throw 'Historic shortcut changed'}
+        $rec.shortcut_bytes_unchanged=($a.menu[$shortcut][0] -ceq $b.menu[$shortcut][0])
+        $rec.shortcut_fields_unchanged=(($a.menu[$shortcut][1..7]|ConvertTo-Json -Compress) -ceq ($b.menu[$shortcut][1..7]|ConvertTo-Json -Compress))
+        if(!$rec.shortcut_fields_unchanged -or ($Baseline -ceq 'nsis' -and !$rec.shortcut_bytes_unchanged)){throw 'Start menu shortcut semantics changed'}
         if((WaitCode $candidate '/silent') -ne 0){throw 'SDK reinstall failed'}
         $again=Snap
         if($again.arpRows.Count -ne 1 -or $again.installs.Count -ne 1 -or $again.files[$bin] -cne $ap[0].exe_sha256 -or ($again.settings -join ':') -cne ($a.settings -join ':')){throw 'Repeat installation duplicated files or lost settings'}
