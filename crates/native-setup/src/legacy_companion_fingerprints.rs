@@ -5,7 +5,7 @@ const GPUI_NOTICE: Fingerprint = ("gpui-apache.txt", 10768, "752daf2fb234ca4a1fa
 const RUSTYFILES_NOTICE: Fingerprint = ("rustyfiles.txt", 1082, "38d886dd688e01bb99f248997323abeac0643f801de267d841d019d1b9741179");
 const THIRD_PARTY: Fingerprint = ("THIRD_PARTY_NOTICES.md", 614, "fd72520f2d5f7267530ba10d559fce64120dc228a0b667e9bb96f3061a2d120d");
 
-const KNOWN: [Known; 4] = [
+const KNOWN: [Known; 8] = [
     Known {
         id: "native.peek",
         dir: "native/apps/peek",
@@ -79,6 +79,78 @@ const KNOWN: [Known; 4] = [
             GPUI_NOTICE,
             ("Run.exe", 29716992, "ccb48d095900b9cd9972538cdf8fa58101120f886e53e30d70556bbf5b7e058d"),
             ("Uninstall.exe", 137488, "e74b27885305d6e4c1372e855ed50b787b91e32409e31bb05a5337ef00d11802"),
+        ],
+    },
+    // Official NSIS 0.6.0, measured on Windows in native-rs/hub run 50456322330.
+    // The historical packages/ directory is NOT acquired or traversed.
+    Known {
+        id: "native.hub",
+        dir: "native/Hub Preview",
+        exe: "Hub.exe",
+        arp: "native.Hub.Preview_is1",
+        display: "Hub Preview",
+        from: "0.6.0",
+        to: "0.6.9",
+        register: &["--native-register"],
+        unregister: &["--native-remove-startup"],
+        files: &[
+            ("gpui-apache.txt", 10768, "752daf2fb234ca4a1fa372c073fe127f44b7b90fd2529ae44273a64f9d53da7a"),
+            ("Hub.exe", 34160640, "cc4aa98a63a864efde6f74221ddfd4b7c1ad3cf5ca1ca89157ffb58d8acfcd87"),
+            ("Uninstall.exe", 126524, "e64e65efcfc19dc619c5357e00108fc6f3e619771df49090467e86cdbfe17ce1"),
+        ],
+    },
+    // Official NSIS 0.6.1, measured on Windows in native-rs/hub run 50456322330.
+    // The historical packages/ directory is NOT acquired or traversed.
+    Known {
+        id: "native.hub",
+        dir: "native/Hub Preview",
+        exe: "Hub.exe",
+        arp: "native.Hub.Preview_is1",
+        display: "Hub Preview",
+        from: "0.6.1",
+        to: "0.6.9",
+        register: &["--native-register"],
+        unregister: &["--native-remove-startup"],
+        files: &[
+            ("gpui-apache.txt", 10990, "79effc462cb6155d6582ad3da0a961ce15a6860a341fed8431e328f8deb90004"),
+            ("Hub.exe", 17352704, "5f516f2d55b977f90bfde1af851bd8de5866d93638abc559d6e95211852f13fd"),
+            ("Uninstall.exe", 63070, "a75711f0389f718436685756263a428a9330820930504090ca75d3c1ef36f713"),
+        ],
+    },
+    // Official NSIS 0.6.2, measured on Windows in native-rs/hub run 50456819897.
+    // The historical packages/ directory is NOT acquired or traversed.
+    Known {
+        id: "native.hub",
+        dir: "native/Hub Preview",
+        exe: "Hub.exe",
+        arp: "native.Hub.Preview_is1",
+        display: "Hub Preview",
+        from: "0.6.2",
+        to: "0.6.9",
+        register: &["--native-register"],
+        unregister: &["--native-remove-startup"],
+        files: &[
+            ("gpui-apache.txt", 10990, "79effc462cb6155d6582ad3da0a961ce15a6860a341fed8431e328f8deb90004"),
+            ("Hub.exe", 17355264, "a57e2c0d56a9c3b7567ace07e060a0c4340cdfb603659ea912d14ac56876112e"),
+            ("Uninstall.exe", 63070, "f360e79d0d9e30f88cc0bf11040c8b22610a28e2ecba57c91ccedd6df03635c4"),
+        ],
+    },
+    // Official NSIS 0.6.3, measured on Windows in native-rs/hub run 50456819897.
+    // The historical packages/ directory is NOT acquired or traversed.
+    Known {
+        id: "native.hub",
+        dir: "native/Hub Preview",
+        exe: "Hub.exe",
+        arp: "native.Hub.Preview_is1",
+        display: "Hub Preview",
+        from: "0.6.3",
+        to: "0.6.9",
+        register: &["--native-register"],
+        unregister: &["--native-remove-startup"],
+        files: &[
+            ("gpui-apache.txt", 10990, "79effc462cb6155d6582ad3da0a961ce15a6860a341fed8431e328f8deb90004"),
+            ("Hub.exe", 17331712, "383168e5bc20e70d5a2b7679e28d17286269b1bccae25571244b820c8720f7ee"),
+            ("Uninstall.exe", 62952, "99f89b4d7ec585d22bac01259a5a78ae70b27893dd8b4bf9f7b9a21b2cb84beb"),
         ],
     },
 ];

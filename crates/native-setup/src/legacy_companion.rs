@@ -35,7 +35,7 @@ use windows::{
 };
 
 // These exact installed payloads, not merely their filenames, were captured from the
-// SHA-pinned native-rs/path v0.3.5 and native-rs/run v0.2.0 assets on disposable Windows.
+// SHA-pinned native-rs/path, native-rs/run and native-rs/hub release assets on disposable Windows.
 type Fingerprint = (&'static str, u64, &'static str);
 struct Known {
     id: &'static str,
@@ -268,20 +268,43 @@ fn check(known: &Known) -> io::Result<Verdict> {
     }
 }
 
-fn select(manifest: &Manifest) -> Option<&'static Known> {
-    KNOWN.iter().find(|row| {
+fn select(manifest: &Manifest) -> io::Result<Option<&'static Known>> {
+    let dir = manifest.dir.replace('\\', "/");
+    let mut families = KNOWN.iter().filter(|row| {
         manifest.id == row.id
             && manifest.arp == row.arp
             && manifest.exe == row.exe
-            && manifest.dir.replace('\\', "/") == row.dir
+            && dir == row.dir
             && manifest.display == row.display
-    })
+    });
+    let Some(first) = families.next() else {
+        return Ok(None);
+    };
+    // Historical Hub packages share the same installation identity, but never the same
+    // payload. Disambiguate by the typed ARP version; every fingerprint, path and the
+    // live ARP handle will be checked again inside the chosen transaction as usual.
+    let Some(second) = families.next() else {
+        return Ok(Some(first));
+    };
+    let Some(key) = Key::open(first.arp)? else {
+        return Ok(Some(first));
+    };
+    let version = key.text("DisplayVersion")?.ok_or_else(invalid)?;
+    std::iter::once(first)
+        .chain(std::iter::once(second))
+        .chain(families)
+        .find(|row| wide(row.from) == version)
+        .map(Some)
+        .ok_or_else(invalid)
 }
 
 pub fn run(manifest: &Manifest) -> i32 {
-    select(manifest).map_or(Verdict::NotApplicable, |legacy| {
-        check(legacy).unwrap_or(Verdict::Blocked)
-    }) as i32
+    let verdict = match select(manifest) {
+        Ok(Some(legacy)) => check(legacy).unwrap_or(Verdict::Blocked),
+        Ok(None) => Verdict::NotApplicable,
+        Err(_) => Verdict::Blocked,
+    };
+    verdict as i32
 }
 
 #[cfg(target_pointer_width = "64")]
@@ -297,7 +320,7 @@ impl Import {
     // A very narrow first path. No guessing product identities, other install locations,
     // settings, integration hooks, arbitrary old installers, or legacy versions.
     pub(crate) fn open(manifest: &Manifest, folder: &Path) -> io::Result<Self> {
-        let known = select(manifest).ok_or_else(invalid)?;
+        let known = select(manifest)?.ok_or_else(invalid)?;
         if manifest.version != known.to
             || !manifest.commands.is_empty()
             || manifest.register != known.register
