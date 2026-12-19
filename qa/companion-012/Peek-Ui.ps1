@@ -2,7 +2,7 @@
 param([Parameter(Mandatory)][string]$ArtifactDir,[Parameter(Mandatory)][string]$EvidenceDir,[Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$ExpectedHash)
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
-    $env:GITHUB_REF -cne 'refs/heads/qa/companion-012-package' -or
+    $env:GITHUB_REF -cne 'refs/heads/qa/companion-012-sdk-replay' -or
     $env:GITHUB_EVENT_NAME -cne 'push' -or ![Environment]::UserInteractive) {
     throw 'Only the disposable hosted interactive QA desktop may receive input.'
 }

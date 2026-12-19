@@ -26,7 +26,7 @@ $menu=Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Microsoft\Win
 $marker=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "native\components\native.$slug.off"
 $settings=Join-Path ([Environment]::GetFolderPath('ApplicationData')) "native\$slug\qa-settings.json"
 $core=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'native\core\settings.v1.json'
-$rec=[ordered]@{component=$Name; scenario=$Scenario; baseline=$previous; platform='Windows Server hosted x64'; candidate_run=$env:GITHUB_RUN_ID; candidate_source='44b7f81e43a5779762a3c9739a99418d59c27902'; gate='not-reached'}
+$rec=[ordered]@{component=$Name; scenario=$Scenario; baseline=$previous; platform='Windows Server hosted x64'; candidate_run=50469727070; replay_run=$env:GITHUB_RUN_ID; artifact_id=17303420043; candidate_source='44b7f81e43a5779762a3c9739a99418d59c27902'; gate='not-reached'}
 function Hash($p) { (Get-FileHash -LiteralPath $p).Hash.ToLowerInvariant() }
 function WaitCode($exe,$flag) {
     $p=Start-Process -FilePath $exe -ArgumentList $flag -PassThru
@@ -60,9 +60,15 @@ try {
     if($ap.Count -ne 1 -or $ap[0].release_name -cne "$Name-Preview-Setup-0.1.2-x64.exe") {throw 'Expected exactly one Hub-compatible candidate'}
     $candidate=Join-Path (Join-Path $output 'release-assets') $ap[0].release_name
     $rec.candidate_sha=Hash $candidate; $rec.sdk_git=$receipt.setup_sdk
+    $sealedSha=@{
+    peek='b54fca5b5ba1bf9a2646c91d7d4a56906e37a1d6669280a485377708c2d1b316'
+    find='13cdadf59c6dd019990254e9e7f9817e26c753a062292851bd18b2af72ca5b4b'
+    disk='efcf8123a64029f65d3c8cc9f34d51d4f299f5a659422dedb729361b9bdd03ea'
+    }[$slug]
+    if($rec.candidate_sha -cne $sealedSha -or $Baseline -cne 'sdk'){throw 'Not the exact previously built release candidate'}
     if($rec.candidate_sha -cne $ap[0].sha256) {throw 'Downloaded bytes mismatch sealed installer'}
     $old=Join-Path $env:RUNNER_TEMP "$Name-Preview-Setup-$previous-x64.exe"
-    Invoke-WebRequest "https://github.com/native-rs/path/releases/download/$oldTag/$Name-Preview-Setup-0.1.0-x64.exe" -OutFile $old
+    Invoke-WebRequest "https://github.com/native-rs/path/releases/download/$oldTag/$Name-Preview-Setup-$previous-x64.exe" -OutFile $old
     $rec.baseline_sha=Hash $old
     if($Baseline -ceq 'nsis') {
         if($rec.baseline_sha -cne $oldPins[0]){throw 'Genuine NSIS installer hash mismatch'}
