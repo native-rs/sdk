@@ -5,13 +5,17 @@ const GPUI_NOTICE: Fingerprint = ("gpui-apache.txt", 10768, "752daf2fb234ca4a1fa
 const RUSTYFILES_NOTICE: Fingerprint = ("rustyfiles.txt", 1082, "38d886dd688e01bb99f248997323abeac0643f801de267d841d019d1b9741179");
 const THIRD_PARTY: Fingerprint = ("THIRD_PARTY_NOTICES.md", 614, "fd72520f2d5f7267530ba10d559fce64120dc228a0b667e9bb96f3061a2d120d");
 
-const KNOWN: [Known; 3] = [
+const KNOWN: [Known; 4] = [
     Known {
         id: "native.peek",
         dir: "native/apps/peek",
         exe: "peek.exe",
         arp: "native.Peek.Preview_is1",
         display: "Peek Preview",
+        from: "0.1.0",
+        to: "0.1.1",
+        register: &[],
+        unregister: &[],
         files: &[
             ("native.json", 359, "bf01f3d95b76259cb3b5cc1cc507fd6882361bf362ce28da4831d49ebbd8995e"),
             ("Uninstall.exe", 167908, "6067e3d621f1b3f33cf9b29fbee0836f27a3b3b3b1f640edefa5ce69d8cda9ae"),
@@ -27,6 +31,10 @@ const KNOWN: [Known; 3] = [
         exe: "find.exe",
         arp: "native.Find.Preview_is1",
         display: "Find Preview",
+        from: "0.1.0",
+        to: "0.1.1",
+        register: &[],
+        unregister: &[],
         files: &[
             ("native.json", 334, "2e6dbb8795afa72922390b83ab77a7543abf3d92af844f5546abec16bee0d38b"),
             ("Uninstall.exe", 155620, "d323818783313966245dc49b1b158a1ea945acd3cffbf0fde186c1a693c9c395"),
@@ -42,6 +50,10 @@ const KNOWN: [Known; 3] = [
         exe: "disk.exe",
         arp: "native.Disk.Preview_is1",
         display: "Disk Preview",
+        from: "0.1.0",
+        to: "0.1.1",
+        register: &[],
+        unregister: &[],
         files: &[
             ("native.json", 348, "b32adc8d63c0216485fe04b2fc03fe7fab651fbcdbc8aad7190750d2bb4b6606"),
             ("Uninstall.exe", 168420, "fadc6a2ebcfe644f4f5422b9a0daa22b204fad36486e465379ac3c01e98f3b56"),
@@ -49,6 +61,24 @@ const KNOWN: [Known; 3] = [
             RUSTYFILES_NOTICE,
             THIRD_PARTY,
             ("disk.exe", 30042624, "1cfa835196819e05836337e916258e413e1d683de08532cfa87048e5f17cc287"),
+        ],
+    },
+    // https://github.com/native-rs/run/actions/runs/50455859181 : two independent
+    // installations of the published 0.2.0 NSIS file, not its unrelated Inno source.
+    Known {
+        id: "native.run",
+        dir: "native/Run Preview",
+        exe: "Run.exe",
+        arp: "native.Run.Preview_is1",
+        display: "Run Preview",
+        from: "0.2.0",
+        to: "0.2.2",
+        register: &["--native-register"],
+        unregister: &["--native-unregister"],
+        files: &[
+            GPUI_NOTICE,
+            ("Run.exe", 29716992, "ccb48d095900b9cd9972538cdf8fa58101120f886e53e30d70556bbf5b7e058d"),
+            ("Uninstall.exe", 137488, "e74b27885305d6e4c1372e855ed50b787b91e32409e31bb05a5337ef00d11802"),
         ],
     },
 ];
