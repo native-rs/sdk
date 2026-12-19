@@ -277,12 +277,18 @@ fn select(manifest: &Manifest) -> io::Result<Option<&'static Known>> {
             && dir == row.dir
             && manifest.display == row.display
     });
-    let Some(first) = families.next() else { return Ok(None) };
+    let Some(first) = families.next() else {
+        return Ok(None);
+    };
     // Two old Hub packages share the same installation identity, but never the same
     // payload. Disambiguate by the typed ARP version; every fingerprint, path and the
     // live ARP handle will be checked again inside the chosen transaction as usual.
-    let Some(second) = families.next() else { return Ok(Some(first)) };
-    let Some(key) = Key::open(first.arp)? else { return Ok(Some(first)) };
+    let Some(second) = families.next() else {
+        return Ok(Some(first));
+    };
+    let Some(key) = Key::open(first.arp)? else {
+        return Ok(Some(first));
+    };
     let version = key.text("DisplayVersion")?.ok_or_else(invalid)?;
     std::iter::once(first)
         .chain(std::iter::once(second))
