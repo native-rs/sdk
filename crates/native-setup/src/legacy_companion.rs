@@ -294,7 +294,7 @@ impl Import {
     // settings, integration hooks, arbitrary old installers, or legacy versions.
     pub(crate) fn open(manifest: &Manifest, folder: &Path) -> io::Result<Self> {
         let known = select(manifest).ok_or_else(invalid)?;
-        if manifest.version != "0.1.1"
+        if !matches!(manifest.version.as_str(), "0.1.1" | "0.1.2")
             || !manifest.commands.is_empty()
             || !manifest.register.is_empty()
             || !manifest.unregister.is_empty()
