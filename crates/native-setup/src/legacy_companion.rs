@@ -35,7 +35,7 @@ use windows::{
 };
 
 // These exact installed payloads, not merely their filenames, were captured from the
-// SHA-pinned native-rs/path v0.3.5 and native-rs/run v0.2.0 assets on disposable Windows.
+// SHA-pinned native-rs/path, native-rs/run and native-rs/hub release assets on disposable Windows.
 type Fingerprint = (&'static str, u64, &'static str);
 struct Known {
     id: &'static str,
@@ -280,7 +280,7 @@ fn select(manifest: &Manifest) -> io::Result<Option<&'static Known>> {
     let Some(first) = families.next() else {
         return Ok(None);
     };
-    // Two old Hub packages share the same installation identity, but never the same
+    // Historical Hub packages share the same installation identity, but never the same
     // payload. Disambiguate by the typed ARP version; every fingerprint, path and the
     // live ARP handle will be checked again inside the chosen transaction as usual.
     let Some(second) = families.next() else {
