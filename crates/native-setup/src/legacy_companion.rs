@@ -1,4 +1,4 @@
-//! Exact compatibility evidence for three specific historical NSIS products.
+//! Exact compatibility evidence for specific historical native. NSIS products.
 //! A read-only probe is not permission to migrate. The guarded transaction below is separate.
 
 use crate::Manifest;
@@ -35,7 +35,7 @@ use windows::{
 };
 
 // These exact installed payloads, not merely their filenames, were captured from the
-// three SHA-pinned native-rs/path v0.3.5 release assets on disposable Windows.
+// SHA-pinned native-rs/path v0.3.5 and native-rs/run v0.2.0 assets on disposable Windows.
 type Fingerprint = (&'static str, u64, &'static str);
 struct Known {
     id: &'static str,
@@ -43,7 +43,11 @@ struct Known {
     exe: &'static str,
     arp: &'static str,
     display: &'static str,
-    files: &'static [Fingerprint; 6],
+    from: &'static str,
+    to: &'static str,
+    register: &'static [&'static str],
+    unregister: &'static [&'static str],
+    files: &'static [Fingerprint],
 }
 
 include!("legacy_companion_fingerprints.rs");
@@ -120,7 +124,7 @@ impl Key {
         quoted_uninstaller.push(dir.join("Uninstall.exe"));
         quoted_uninstaller.push("\"");
         for (name, expected) in [
-            ("DisplayVersion", OsStr::new("0.1.0")),
+            ("DisplayVersion", OsStr::new(known.from)),
             ("DisplayName", OsStr::new(known.display)),
             ("Publisher", OsStr::new("native.")),
             ("InstallLocation", dir.as_os_str()),
@@ -294,10 +298,10 @@ impl Import {
     // settings, integration hooks, arbitrary old installers, or legacy versions.
     pub(crate) fn open(manifest: &Manifest, folder: &Path) -> io::Result<Self> {
         let known = select(manifest).ok_or_else(invalid)?;
-        if manifest.version != "0.1.1"
+        if manifest.version != known.to
             || !manifest.commands.is_empty()
-            || !manifest.register.is_empty()
-            || !manifest.unregister.is_empty()
+            || manifest.register != known.register
+            || manifest.unregister != known.unregister
             || !manifest.keep.is_empty()
             || !manifest.keys.is_empty()
             || !manifest.links.is_empty()
@@ -372,7 +376,7 @@ impl Import {
         let exe = self.dir.join(self.known.exe);
         let un = self.dir.join("Uninstall.exe");
         for (n, v) in [
-            ("DisplayVersion", "0.1.0".to_owned()),
+            ("DisplayVersion", self.known.from.to_owned()),
             ("DisplayName", self.known.display.to_owned()),
             ("Publisher", "native.".to_owned()),
             ("InstallLocation", self.dir.to_string_lossy().to_string()),
