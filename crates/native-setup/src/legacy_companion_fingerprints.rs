@@ -13,7 +13,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Peek.Preview_is1",
         display: "Peek Preview",
         from: "0.1.0",
-        to: &["0.1.1"],
+        to: &["0.1.1", "0.1.2"],
         register: &[],
         unregister: &[],
         files: &[
@@ -32,7 +32,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Find.Preview_is1",
         display: "Find Preview",
         from: "0.1.0",
-        to: &["0.1.1"],
+        to: &["0.1.1", "0.1.2"],
         register: &[],
         unregister: &[],
         files: &[
@@ -51,7 +51,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Disk.Preview_is1",
         display: "Disk Preview",
         from: "0.1.0",
-        to: &["0.1.1"],
+        to: &["0.1.1", "0.1.2"],
         register: &[],
         unregister: &[],
         files: &[
