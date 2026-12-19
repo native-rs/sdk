@@ -4,8 +4,8 @@ use super::{Handler, NativeTheme, dip, fill, focus_stop, gpui_rgb, handler, pain
 use crate::{ButtonKind, Control, ICON_FONT, Icon, Interaction, Rgb};
 use gpui::{
     AnyView, App, ClickEvent, Context, Div, ElementId, FocusHandle, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render, RenderOnce, SharedString, Stateful,
-    Window, canvas, div, prelude::*, px, svg,
+    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render, RenderOnce, SharedString,
+    Stateful, Window, canvas, div, prelude::*, px, svg,
 };
 
 /// Command icon in the text colour `ink`.
@@ -161,7 +161,6 @@ impl NativeTheme {
                 ])
             })
     }
-
 }
 
 /// A button with a label. One per screen is [`Button::primary`].
@@ -282,7 +281,9 @@ impl RenderOnce for Button {
         })
         .max_w_full()
         .px(if compact_row { px(8.) } else { dip(padding) })
-        .when_some(self.compact_row_width, |d, width| d.w(width).justify_center())
+        .when_some(self.compact_row_width, |d, width| {
+            d.w(width).justify_center()
+        })
         .when(
             compact_row && self.kind == ButtonKind::Quiet && !self.state.disabled,
             |d| d.bg(gpui_rgb(theme.colors.paper)),

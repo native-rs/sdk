@@ -182,7 +182,11 @@ impl RenderOnce for Navigation {
                     .rounded(dip(m.control_radius))
                     .flex()
                     .items_center()
-                    .gap(if compact_navigation { px(8.) } else { dip(m.gap_md) })
+                    .gap(if compact_navigation {
+                        px(8.)
+                    } else {
+                        dip(m.gap_md)
+                    })
                     .px(if compact_navigation {
                         px(9.)
                     } else {
