@@ -141,6 +141,8 @@ impl RenderOnce for Select {
                 |_, _, _, _| {},
             )
             .absolute()
+            .top_0()
+            .left_0()
             .size_full()
         });
         if let (Some(change), false) = (self.on_change.clone(), off) {
