@@ -143,6 +143,9 @@ try {
     Send-Key $VK.F2
     Send-Key $VK.F2
     $null = Save-Frame 'browse-light-settings'
+    Send-Click 300 205
+    $null = Save-Frame 'browse-light-editor'
+    Send-Click 300 167
     $rect = Get-Bounds
     [void][Shot]::MoveWindow($handle, $rect.Left, $rect.Top, 460, 560, $true)
     $null = Save-Frame 'browse-light-settings-narrow'
