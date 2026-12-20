@@ -89,6 +89,7 @@ impl RenderOnce for Select {
             None::<gpui::Bounds<Pixels>>
         });
         let own_focus = focus_stop(sub_id(&self.id, "focus"), window, cx);
+        let back = own_focus.0.clone();
         let paint = theme.paint(Control::Button(ButtonKind::Quiet), state);
         let mut button = pressable(
             self.id.clone(),
@@ -122,7 +123,9 @@ impl RenderOnce for Select {
         })
         .on_a11y_action(gpui::AccessibleAction::Collapse, {
             let open = open.clone();
-            move |_, _, cx| {
+            move |_, window, cx| {
+                // The list held the focus; without this the arrows would go nowhere.
+                window.focus(&back, cx);
                 open.update(cx, |o, cx| {
                     *o = false;
                     cx.notify();
