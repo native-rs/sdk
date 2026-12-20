@@ -272,6 +272,8 @@ impl RenderOnce for Checkbox {
             .justify_start()
             .gap(dip(m.gap_sm))
             .px(dip(m.gap_sm))
+            // The box, not the hover wash, lines up with the text above it.
+            .ml(-dip(m.gap_sm))
             .role(gpui::Role::CheckBox)
             .aria_label(self.label.clone())
             .aria_toggled(if checked {
