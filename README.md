@@ -5,7 +5,7 @@
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="media/logo-dark.svg"><img src="media/logo-light.svg" width="24" height="24" alt=""></picture> Общий набор Rust-библиотек для утилит native. Он нужен, чтобы решать повторяющиеся задачи один раз и быстрее доводить новое приложение до рабочего состояния.
 
-В разработке · [Проверки SDK](docs/verification.md) · [Предложить сценарий](https://github.com/native-rs/sdk/issues/new)
+Rust-библиотеки и инструменты для разработчиков, не отдельное приложение для установки. · [Проверки SDK](docs/verification.md) · [Предложить сценарий](https://github.com/native-rs/sdk/issues/new)
 
 ## Библиотеки
 
@@ -17,17 +17,19 @@
 | `native-contracts` | Локальный каталог, доступные действия, команды, проверка ответов и совместимость версий | Bridge, Run, Hub, Pack, Path, Clip, Срез |
 | `native-release` | Подписанный каталог, выбор выпуска и проверка размера и SHA-256 | Hub, встроенные обновляторы |
 | `native-fs` | Пакетное перечисление, точные имена, сортировка, фильтр, безопасное копирование и переименование | Path, Flow, Pack |
+| `native-setup` | Сборка установщика и удаление приложений текущего пользователя | Компоненты, использующие установщик native. |
+| `native-window-chrome` | Запрос внешнего контура окна через DWM | Установщик, приложения и Bridge |
 
 ## Интерфейс
 
-`native-ui` 1.0.0 собран из Design `1.0.0` ([`native-rs/design`](https://github.com/native-rs/design)): токены и значки копируются из него при сборке, версия доступна как `native_ui::DESIGN_RELEASE` и проверяется тестом. GPUI закреплён на `=0.3.0`.
+У токенов Design два номера: `release` обозначает выпуск, `revision` — ревизию набора. Они не обязаны совпадать ни друг с другом, ни с версией приложения. [Исходный JSON](https://github.com/native-rs/design/blob/main/tokens/native-ui.v2.json), [копия в SDK](crates/native-ui/tokens/native-ui.v2.json) и [её происхождение](crates/native-ui/tokens/SOURCE). Сборка читает файлы из репозитория SDK, а не скачивает последнюю версию Design.
 
-| Что | Версия |
+| Что | Значение для примера ниже |
 | --- | --- |
-| Design | `1.0.0` (`tokens/native-ui.v2.json`, поле `release`) |
-| `native-ui` | `1.0.0` |
-| `gpui`, `gpui_platform` | `=0.3.0` |
-| Rust | `1.100.1` |
+| Design | выпуск `1.0.0`, ревизия `2.9.0` (`native_ui::DESIGN_RELEASE`, `native_ui::DESIGN_REVISION`) |
+| `native-ui` | версия crate `1.0.0` |
+| GPUI | `gpui`, `gpui_platform`: `=0.3.0` |
+| Rust | минимум `1.100` по [Cargo.toml](Cargo.toml); в CI — `1.100.1` |
 
 ### Основа без GPUI
 
@@ -62,10 +64,12 @@ let (tint, opacity) = theme.frame();                       // подложка �
 
 ```toml
 [dependencies]
-native-ui = { git = "https://github.com/native-rs/sdk", tag = "native-ui-v1.0.0", features = ["gpui"] }
+native-ui = { git = "https://github.com/native-rs/sdk", rev = "d9fd59d31b330102986c3e7668d985f6914bb016", features = ["gpui"] }
 gpui = "=0.3.0"
 gpui_platform = "=0.3.0"
 ```
+
+Эта [проверенная ревизия SDK](https://github.com/native-rs/sdk/actions/runs/50642509301) содержит `desktop` и оба файла токенов. Тег `native-ui-v1.0.0` старше: одноимённая версия crate не означает наличия этого API.
 
 Файл [`examples/template.rs`](crates/native-ui/examples/template.rs) — готовый `src/main.rs`: окно с поиском, списком и командой. Два полных примера на том же API:
 
@@ -105,7 +109,7 @@ custom(|bounds, theme, window, _cx| {
 
 ## Подключение
 
-Каждое приложение выбирает нужные crate. Для зависимостей между репозиториями закрепляйте проверенный commit SDK и сохраняйте `Cargo.lock`. Во время совместной разработки Cargo может использовать рабочую копию SDK через `path`. Доступ к приватному SDK нужен сборочному окружению. Установленный EXE в доступе к репозиторию не нуждается.
+Каждое приложение выбирает нужные crate. Для зависимостей между репозиториями закрепляйте проверенный commit SDK и сохраняйте `Cargo.lock`. Во время совместной разработки Cargo может использовать рабочую копию SDK через `path`. Репозиторий SDK открыт: для чтения исходников токен не требуется. Установленный EXE не обращается к GitHub за библиотеками SDK.
 
 Начните со сборки и проверок.
 
@@ -141,7 +145,7 @@ let dark = preferences.theme.dark(system_is_dark);
 
 `Settings::bind` принимает ID из каталога и одну физическую клавишу A–Z или 0–9 для сочетания Ctrl+Alt. Дубликаты отклоняются. Регистрацией сочетаний у Windows занимается Hub. Пути программ и параметры команд в профиле не хранятся. Автозапуск управляется отдельно, через Windows.
 
-### Окна Windows
+### Архивы
 
 Контракт открытия архивов принимает ZIP, TAR, TAR.GZ, TGZ, 7z и RAR. Создание RAR не поддерживается.
 
