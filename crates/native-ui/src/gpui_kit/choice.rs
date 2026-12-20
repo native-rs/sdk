@@ -83,6 +83,11 @@ impl RenderOnce for Select {
                 })
             }
         });
+        // Where the button was painted last, so the list can open above it when there is no
+        // room below: snapped over its own button, a second press there would pick an option.
+        let (place, placed) = kept(sub_id(&self.id, "place"), window, cx, || {
+            None::<gpui::Bounds<Pixels>>
+        });
         let own_focus = focus_stop(sub_id(&self.id, "focus"), window, cx);
         let paint = theme.paint(Control::Button(ButtonKind::Quiet), state);
         let mut button = pressable(
@@ -103,8 +108,20 @@ impl RenderOnce for Select {
         .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
             shut.update(cx, |s, _| *s = is_open)
         })
+        .role(gpui::Role::ComboBox)
+        .aria_label(label.clone())
+        .aria_expanded(is_open)
         .child(div().min_w_0().truncate().child(label))
-        .child(icon_in(Icon::ChevronUpDown, paint.muted, cx));
+        .child(icon_in(Icon::ChevronUpDown, paint.muted, cx))
+        .child({
+            let place = place.clone();
+            gpui::canvas(
+                move |bounds, _, cx| place.update(cx, |p, _| *p = Some(bounds)),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full()
+        });
         if let (Some(change), false) = (self.on_change.clone(), off) {
             let last = self.options.len() - 1;
             button = button.on_key_down(move |event: &KeyDownEvent, window, cx| {
@@ -137,18 +154,34 @@ impl RenderOnce for Select {
                         })
                 })
                 .collect();
+            let edge = dip(m.menu_edge);
+            let room = window.viewport_size().height - edge;
+            let height = (dip(m.menu_row_height) * self.options.len() as f32
+                + dip(m.gap_xs) * 2.0
+                + gpui::px(2.))
+            .min(room - edge);
+            let gap = dip(m.popup_gap);
+            let mut list = Menu::new(sub_id(&self.id, "list"), items).on_close(move |_, _, cx| {
+                open.update(cx, |o, cx| {
+                    *o = false;
+                    cx.notify();
+                })
+            });
+            if let Some(button) = placed {
+                let below = button.bottom() + gap;
+                let above = button.top() - gap - height;
+                let top = if below + height > room && above >= edge {
+                    above
+                } else {
+                    below
+                };
+                list = list.at(gpui::point(button.left(), top));
+            }
             div()
                 .absolute()
                 .left_0()
-                .top(dip(m.button_height) + dip(m.popup_gap))
-                .child(
-                    Menu::new(sub_id(&self.id, "list"), items).on_close(move |_, _, cx| {
-                        open.update(cx, |o, cx| {
-                            *o = false;
-                            cx.notify();
-                        })
-                    }),
-                )
+                .top(dip(m.button_height) + gap)
+                .child(list)
         });
         div().relative().flex_none().child(button).children(menu)
     }
@@ -218,6 +251,13 @@ impl RenderOnce for Checkbox {
             .justify_start()
             .gap(dip(m.gap_sm))
             .px(dip(m.gap_sm))
+            .role(gpui::Role::CheckBox)
+            .aria_label(self.label.clone())
+            .aria_toggled(if checked {
+                gpui::Toggled::True
+            } else {
+                gpui::Toggled::False
+            })
             .child(tick)
             .child(div().min_w_0().truncate().child(self.label))
     }
