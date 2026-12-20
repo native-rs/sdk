@@ -90,7 +90,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Hub.Preview_is1",
         display: "Hub Preview",
         from: "0.6.0",
-        to: &["0.6.9", "0.6.10", "0.6.11", "0.6.12"],
+        to: &["0.6.9", "0.6.10", "0.6.11", "0.6.12", "0.6.13"],
         register: &["--native-register"],
         unregister: &["--native-remove-startup"],
         files: &[
@@ -108,7 +108,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Hub.Preview_is1",
         display: "Hub Preview",
         from: "0.6.1",
-        to: &["0.6.9", "0.6.10", "0.6.11", "0.6.12"],
+        to: &["0.6.9", "0.6.10", "0.6.11", "0.6.12", "0.6.13"],
         register: &["--native-register"],
         unregister: &["--native-remove-startup"],
         files: &[
@@ -126,7 +126,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Hub.Preview_is1",
         display: "Hub Preview",
         from: "0.6.2",
-        to: &["0.6.9", "0.6.10", "0.6.11", "0.6.12"],
+        to: &["0.6.9", "0.6.10", "0.6.11", "0.6.12", "0.6.13"],
         register: &["--native-register"],
         unregister: &["--native-remove-startup"],
         files: &[
@@ -144,7 +144,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Hub.Preview_is1",
         display: "Hub Preview",
         from: "0.6.3",
-        to: &["0.6.9", "0.6.10", "0.6.11", "0.6.12"],
+        to: &["0.6.9", "0.6.10", "0.6.11", "0.6.12", "0.6.13"],
         register: &["--native-register"],
         unregister: &["--native-remove-startup"],
         files: &[
