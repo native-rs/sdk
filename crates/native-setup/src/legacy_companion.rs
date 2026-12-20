@@ -427,3 +427,24 @@ impl Import {
         Ok(())
     }
 }
+
+#[test]
+fn hub_0613_migration_is_limited_to_four_original_nsis_installations() {
+    let targets: Vec<_> = KNOWN
+        .iter()
+        .filter(|row| row.to.contains(&"0.6.13"))
+        .collect();
+    assert_eq!(targets.len(), 4);
+    let from: Vec<_> = targets.iter().map(|row| row.from).collect();
+    assert_eq!(from, ["0.6.0", "0.6.1", "0.6.2", "0.6.3"]);
+    for row in targets {
+        assert_eq!(row.id, "native.hub");
+        assert_eq!(row.arp, "native.Hub.Preview_is1");
+        assert_eq!(row.dir, "native/Hub Preview");
+        assert_eq!(row.exe, "Hub.exe");
+        assert_eq!(row.to, ["0.6.9", "0.6.10", "0.6.11", "0.6.12", "0.6.13"]);
+        assert!(row.files.iter().any(|f| f.0 == "Hub.exe"));
+        assert!(row.files.iter().any(|f| f.0 == "Uninstall.exe"));
+    }
+    assert!(KNOWN.iter().all(|row| !row.to.contains(&"0.6.14")));
+}
