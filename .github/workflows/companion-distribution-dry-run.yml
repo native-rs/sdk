@@ -1,0 +1,85 @@
+name: Prepare independent companion release (read-only dry run)
+on:
+  workflow_dispatch:
+  push:
+    branches: ['review/companion-distribution-dry-run']
+    paths: ['.github/workflows/companion-distribution-dry-run.yml','qa/companion-distribution/**']
+# No credential, job, trigger or environment in this workflow can publish a release or tag.
+permissions: { contents: read }
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 65
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_FAST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: native-rs/path
+          ref: d49ccd143b3ac7ad960e4a653acfdcdd7e24ab31
+          path: app-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: native-rs/sdk
+          ref: 464e45acd02f2d439414db23b2709c9f49af5260
+          path: runtime-sdk
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: native-rs/sdk
+          ref: ce83cf32bd270f14505bee9d480e92d883aa3488
+          path: setup-sdk
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: native-rs/design
+          ref: 2ad196d9a4d106831f4df29f02643071a7b9f803
+          path: design-source
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Build, seal and stage three Hub-compatible assets; no release
+        shell: pwsh
+        run: ./qa/companion-distribution/stage.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review-only-independent-companions-${{ github.sha }}
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error
+          retention-days: 7
+  exercise-final-files:
+    needs: package
+    runs-on: windows-2025
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [normal, locked, modified]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-only-independent-companions-${{ github.sha }}
+          path: ${{ runner.temp }}/candidate
+      - name: Exact staged EXEs over original installations, disposable profile
+        shell: pwsh
+        run: |
+          foreach ($n in 'Peek','Find','Disk') {
+            ./qa/companion-distribution/verify.ps1 -Name $n -Scenario ${{ matrix.scenario }}
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: final-files-evidence-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/*-gate.json
+          retention-days: 7
+          if-no-files-found: warn
