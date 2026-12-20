@@ -3,6 +3,8 @@
 //! The HWND only presents the engine's stages. Install/upgrade/remove stay on a worker; no
 //! files or registry values change when the confirmation window is only opened or dismissed.
 
+mod launch;
+
 use crate::{
     Manifest, Package,
     install::{self, Step},
@@ -523,7 +525,6 @@ impl Ui {
                 (&raw const dark).cast(),
                 4,
             );
-            SetWindowTheme(control(hwnd, LAUNCH), w!(""), w!(""));
             SetWindowTheme(bar, w!(""), w!(""));
             SendMessageW(bar, PBM_SETBKCOLOR, 0, new.rule as isize);
             SendMessageW(bar, PBM_SETBARCOLOR, 0, new.action as isize);
@@ -705,6 +706,7 @@ impl Drop for Fonts {
 }
 
 struct Colors {
+    contrast: bool,
     dark: bool,
     paper: COLORREF,
     footer: COLORREF,
@@ -781,6 +783,7 @@ impl Colors {
             .map(rgb)
         };
         Self {
+            contrast,
             dark,
             paper,
             footer,
@@ -939,6 +942,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
             0
         }
         WM_ERASEBKGND => 1,
+        WM_NOTIFY if l != 0 && w == usize::from(LAUNCH) => {
+            let hdr = unsafe { &*(l as *const NMHDR) };
+            if hdr.code == NM_CUSTOMDRAW && hdr.hwndFrom == control(hwnd, LAUNCH) {
+                return launch::draw(ui, unsafe { &*(l as *const NMCUSTOMDRAW) });
+            }
+            unsafe { DefWindowProcW(hwnd, message, w, l) }
+        }
         WM_DRAWITEM => {
             let item = unsafe { &*(l as *const DRAWITEMSTRUCT) };
             if matches!(item.CtlID as u16, PRIMARY | SECONDARY) {
