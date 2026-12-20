@@ -307,6 +307,16 @@ pub fn run(manifest: &Manifest) -> i32 {
     verdict as i32
 }
 
+#[cfg(all(test, target_pointer_width = "64"))]
+#[test]
+fn historical_run_allows_only_audited_release_targets() {
+    let run = KNOWN.iter().find(|row| row.id == "native.run").unwrap();
+    assert_eq!(run.to, ["0.2.2", "0.2.3"]);
+    for companion in KNOWN.iter().filter(|row| row.id != "native.run") {
+        assert!(!companion.to.contains(&"0.2.3"));
+    }
+}
+
 #[cfg(target_pointer_width = "64")]
 pub(crate) struct Import {
     known: &'static Known,

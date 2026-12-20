@@ -72,7 +72,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Run.Preview_is1",
         display: "Run Preview",
         from: "0.2.0",
-        to: &["0.2.2"],
+        to: &["0.2.2", "0.2.3"],
         register: &["--native-register"],
         unregister: &["--native-unregister"],
         files: &[
