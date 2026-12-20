@@ -442,7 +442,10 @@ fn hub_0614_migration_is_limited_to_four_original_nsis_installations() {
         assert_eq!(row.arp, "native.Hub.Preview_is1");
         assert_eq!(row.dir, "native/Hub Preview");
         assert_eq!(row.exe, "Hub.exe");
-        assert_eq!(row.to, ["0.6.9", "0.6.10", "0.6.11", "0.6.12", "0.6.13", "0.6.14"]);
+        assert_eq!(
+            row.to,
+            ["0.6.9", "0.6.10", "0.6.11", "0.6.12", "0.6.13", "0.6.14"]
+        );
         assert!(row.files.iter().any(|f| f.0 == "Hub.exe"));
         assert!(row.files.iter().any(|f| f.0 == "Uninstall.exe"));
     }
