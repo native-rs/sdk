@@ -430,7 +430,10 @@ impl Import {
 
 #[test]
 fn hub_0613_migration_is_limited_to_four_original_nsis_installations() {
-    let targets: Vec<_> = KNOWN.iter().filter(|row| row.to.contains(&"0.6.13")).collect();
+    let targets: Vec<_> = KNOWN
+        .iter()
+        .filter(|row| row.to.contains(&"0.6.13"))
+        .collect();
     assert_eq!(targets.len(), 4);
     let from: Vec<_> = targets.iter().map(|row| row.from).collect();
     assert_eq!(from, ["0.6.0", "0.6.1", "0.6.2", "0.6.3"]);
