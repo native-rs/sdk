@@ -111,6 +111,24 @@ impl RenderOnce for Select {
         .role(gpui::Role::ComboBox)
         .aria_label(label.clone())
         .aria_expanded(is_open)
+        .on_a11y_action(gpui::AccessibleAction::Expand, {
+            let open = open.clone();
+            move |_, _, cx| {
+                open.update(cx, |o, cx| {
+                    *o = true;
+                    cx.notify();
+                })
+            }
+        })
+        .on_a11y_action(gpui::AccessibleAction::Collapse, {
+            let open = open.clone();
+            move |_, _, cx| {
+                open.update(cx, |o, cx| {
+                    *o = false;
+                    cx.notify();
+                })
+            }
+        })
         .child(div().min_w_0().truncate().child(label))
         .child(icon_in(Icon::ChevronUpDown, paint.muted, cx))
         .child({
