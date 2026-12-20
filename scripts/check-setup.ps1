@@ -14,6 +14,14 @@ public static class SetupTest {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+    [StructLayout(LayoutKind.Sequential)]
+    struct Contrast { public uint Size, Flags; public IntPtr Scheme; }
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    static extern bool ReadContrast(uint action, uint size, ref Contrast value, uint flags);
+    public static bool HighContrast() {
+        var c = new Contrast { Size = (uint)Marshal.SizeOf(typeof(Contrast)) };
+        return !ReadContrast(66, c.Size, ref c, 0) || (c.Flags & 1) != 0;
+    }
     [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
     public static extern int ReadDwmInt(IntPtr h, uint attr, out int value, uint size);
     [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
@@ -168,15 +176,19 @@ function Assert-PaintedText($Window, [Drawing.Bitmap]$Bitmap, [SetupTest+Rect]$C
     throw "Text control $Id contains '$Expected' but no visible ink: $ink pixels in $inkRows rows"
 }
 function Assert-CornerPreference([IntPtr]$Window) {
-    [int]$preference = -1
-    $hr = [SetupTest]::ReadDwmInt($Window, 33, [ref]$preference, 4) # DWMWA_WINDOW_CORNER_PREFERENCE
-    if ($hr -eq 0) {
-        if ($preference -ne 3) { throw "DWM preference $preference; expected DWMWCP_ROUNDSMALL (3)." }
-        Write-Host 'DWM small corner preference verified on the live window; this alone does not verify rendered corners.'
-    } elseif (!$VerifyRenderedCorners -and $hr -eq -2147024809) { # E_INVALIDARG: old/unsupported DWM
-        Write-Host 'DWM corner preference unavailable on this system. Rendered corners not verified.'
-    } else {
-        throw ('Could not read the DWM corner preference (HRESULT 0x{0:X8}).' -f $hr)
+    $hc = [SetupTest]::HighContrast()
+    foreach ($case in @(@(33, $(if($hc){0}else{2}), 'corner'), @(34, $(if($hc){-1}else{-2}), 'border'))) {
+        [int]$value = 0
+        $hr = [SetupTest]::ReadDwmInt($Window, [uint32]$case[0], [ref]$value, 4)
+        if ($hr -eq 0) {
+            if ($value -ne $case[1]) { throw "DWM $($case[2]) $value; expected $($case[1]), HC=$hc." }
+            Write-Host "DWM attribute $($case[2])=$value (high contrast=$hc); this does not prove rendered corners."
+        } elseif (($case[0] -eq 34 -or !$VerifyRenderedCorners) -and $hr -eq -2147024809) {
+            # Some DWM implementations accept a border SET but do not expose its GET.
+            Write-Host "DWM attribute $($case[2]) unavailable (E_INVALIDARG); not verified."
+        } else {
+            throw ('Could not read the DWM {0} attribute (HRESULT 0x{1:X8}).' -f $case[2], $hr)
+        }
     }
 }
 function Save-Capture($Process, [string]$Name, [string]$ExpectedHeading, [string]$ExpectedVersion) {
@@ -220,6 +232,7 @@ function Assert-RoundedShape([int]$Width, [int]$Height, [int]$Inset, [scriptbloc
     $backing = { param($color) ($color.R - $color.G -gt 40) -and ($color.B - $color.G -gt 35) }
     $right = $Width - 1
     $bottom = $Height - 1
+    $missing = @()
     foreach ($corner in @(@(0, 0, 1, 1), @($right, 0, -1, 1), @(0, $bottom, 1, -1), @($right, $bottom, -1, -1))) {
         $x, $y, $dx, $dy = $corner
         if (!(& $backing (& $ReadPixel ($x - 3*$dx) ($y - 3*$dy)))) { throw 'The test backing was not visible outside the frame.' }
@@ -227,10 +240,13 @@ function Assert-RoundedShape([int]$Width, [int]$Height, [int]$Inset, [scriptbloc
         foreach ($pt in @(@(0,0), @(1,0), @(0,1), @(1,1))) {
             if (& $backing (& $ReadPixel ($x + $pt[0]*$dx) ($y + $pt[1]*$dy))) { $cut++ }
         }
-        if ($cut -lt 2 -or (& $backing (& $ReadPixel ($x + $Inset*$dx) ($y + 1*$dy))) -or
-            (& $backing (& $ReadPixel ($x + 1*$dx) ($y + $Inset*$dy)))) {
-            throw "Expected a bounded rounded cutout at DWM frame corner ($x,$y); this is not proved in a VM."
-        }
+        $insideA = !(& $backing (& $ReadPixel ($x + $Inset*$dx) ($y + 1*$dy)))
+        $insideB = !(& $backing (& $ReadPixel ($x + 1*$dx) ($y + $Inset*$dy)))
+        Write-Host "DWM corner ($x,$y): backing=$cut/4, inside-extension=$insideA/$insideB."
+        if ($cut -lt 2 -or !$insideA -or !$insideB) { $missing += "($x,$y)" }
+    }
+    if ($missing.Count) {
+        throw "Expected a bounded rounded cutout at DWM frame corner $($missing -join ', '); this is not proved in a VM."
     }
 }
 function Assert-RenderedCorners($Process) {
@@ -247,8 +263,11 @@ function Assert-RenderedCorners($Process) {
     try {
         $dc.CopyFromScreen(($frame.Left - $margin), ($frame.Top - $margin), 0, 0, $pixels.Size)
         $pixels.Save((Join-Path $previews.FullName 'setup-physical-dwm-corners.png'), [Drawing.Imaging.ImageFormat]::Png)
+        $topEdge = $pixels.GetPixel([int]($w / 2) + $margin, $margin)
+        $topInterior = $pixels.GetPixel([int]($w / 2) + $margin, $margin + 1)
+        Write-Host "Raw screen crop: frame $w x $height, top edge=$topEdge, just inside=$topInterior."
         Assert-RoundedShape $w $height $inset { param($x, $y) $pixels.GetPixel($x + $margin, $y + $margin) }
-        Write-Host "Rendered small-radius frame cutouts verified on all four corners at $([SetupTest]::GetDpiForWindow($h)) DPI."
+        Write-Host "Rendered frame cutouts verified on all four corners at $([SetupTest]::GetDpiForWindow($h)) DPI."
     } finally { $dc.Dispose(); $pixels.Dispose() }
 }
 function Text-Of($Process, [int]$Control) {
@@ -344,6 +363,29 @@ if ((Get-ItemProperty "$menu\command").'(default)' -ne "`"$target\Sample.exe`" `
 Set-Content (Join-Path $target 'user.txt') 'mine'
 if ((Get-Content (Join-Path $target 'settings.txt')) -ne '1.0.0') { throw 'The first settings were not installed' }
 Set-Content (Join-Path $target 'settings.txt') 'changed'
+
+# Lock the actual removal EXE as an ordinary reader without delete sharing. Setup
+# can read its prior manifest, but cannot publish the last file of the new payload.
+# Verify the old bytes (including a removed file), registration and both user files.
+$oldHashes = @{}
+foreach ($name in 'Sample.exe','licenses\a.txt','old.txt','Uninstall.exe','settings.txt','user.txt') {
+    $oldHashes[$name] = (Get-FileHash -LiteralPath (Join-Path $target $name)).Hash
+}
+$oldLink = (Get-FileHash -LiteralPath $link).Hash
+$lock = [IO.File]::Open((Join-Path $target 'Uninstall.exe'), 'Open', 'Read', 'Read')
+try { Invoke-Wait $second @('/silent') 1 } finally { $lock.Dispose() }
+foreach ($name in $oldHashes.Keys) {
+    if ((Get-FileHash -LiteralPath (Join-Path $target $name)).Hash -ne $oldHashes[$name]) {
+        throw "Failed update changed the old installation: $name"
+    }
+}
+if ((Get-ItemProperty $key).DisplayVersion -ne '1.0.0' -or
+    (Test-Path -LiteralPath (Join-Path $target 'new.txt')) -or
+    (Test-Path -LiteralPath (Join-Path $target '.native-update-work')) -or
+    (Get-FileHash -LiteralPath $link).Hash -ne $oldLink) {
+    throw 'Failed update changed registration, link or installed footprint'
+}
+Write-Host 'Locked-last-file rollback passed; retrying the exact same setup'
 
 # Update while the application is running: the setup closes it and starts it again.
 $running = Start-Process (Join-Path $target 'Sample.exe') -PassThru

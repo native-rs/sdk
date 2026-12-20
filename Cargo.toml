@@ -7,6 +7,7 @@ members = [
     "crates/native-release",
     "crates/native-setup",
     "crates/native-ui",
+    "crates/native-window-chrome",
 ]
 resolver = "3"
 
