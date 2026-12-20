@@ -155,8 +155,21 @@ fn system_dark(appearance: WindowAppearance) -> bool {
     )
 }
 
-/// Call once, before the first window: registers the theme and the keys of text fields.
+/// Call once, before the first window: registers the theme, the Inter faces and the keys
+/// of text fields.
 pub fn init(profile: Profile, cx: &mut App) {
+    cx.text_system()
+        .add_fonts(
+            [
+                crate::INTER_REGULAR,
+                crate::INTER_MEDIUM,
+                crate::INTER_SEMIBOLD,
+                crate::INTER_BOLD,
+            ]
+            .map(std::borrow::Cow::Borrowed)
+            .to_vec(),
+        )
+        .expect("bundled Inter faces");
     let dark = system_dark(cx.window_appearance());
     cx.set_global(NativeTheme::resolve(profile, dark));
     input::bind_keys(cx);

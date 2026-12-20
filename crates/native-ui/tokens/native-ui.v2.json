@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "revision": "2.9.0",
+  "revision": "2.10.0",
   "release": "1.0.0",
   "style": "native-flat",
   "light": {
@@ -207,8 +207,8 @@
     "settings_stack_below": 480
   },
   "type": {
-    "family": "Segoe UI Variable",
-    "fallback": "Segoe UI, Inter, sans-serif",
+    "family": "Inter",
+    "fallback": "Segoe UI Variable, Segoe UI, sans-serif",
     "caption_size": 11,
     "secondary_size": 12,
     "body_size": 13,
