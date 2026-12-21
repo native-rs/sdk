@@ -133,6 +133,13 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
 Hub сохраняет пользовательский профиль в `%LOCALAPPDATA%\native\core\settings.v1.json`. Клиенты читают его независимо от Hub и Bridge. Если файла нет, формат неизвестен или связь отключена для самого приложения, клиент получает системную тему и включённые уведомления. Явная локальная тема приложения имеет приоритет.
 
+Акцент каждого приложения лежит рядом, в `look.v1.txt`, строками `accent.<приложение>=`. Этот файл меняют и Hub, и само приложение, поэтому он отделён от `settings.v1.json` с единственным писателем:
+
+```rust
+let profile = Profile::from_stored_for(&native_contracts::core::look(), "pack");
+native_contracts::core::edit_look(|text| Profile::with_app_accent(text, "pack", Some(accent)))?;
+```
+
 ```rust
 use native_contracts::core;
 let preferences = core::preferences("native.flow");
