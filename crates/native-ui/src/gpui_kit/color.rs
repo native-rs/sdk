@@ -344,8 +344,10 @@ impl RenderOnce for AccentPicker {
                 .child(label)
         };
         let (change, reset, own) = (self.on_change.clone(), self.on_change, self.own);
+        // In a narrow place the samples go under the wheel instead of being cut off.
         div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(dip(m.gap_xl))
             .child({
