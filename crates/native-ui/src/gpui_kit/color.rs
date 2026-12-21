@@ -68,6 +68,10 @@ impl RenderOnce for ColorWheel {
         });
         let (dragging, _) = kept(sub_id(&self.id, "drag"), window, cx, || false);
         let (hue, saturation) = self.color.wheel();
+        // White has no hue of its own: at the centre the hue turned to last is kept here,
+        // so the arrows still turn it and the next step outwards goes that way.
+        let (turned, kept_hue) = kept(sub_id(&self.id, "hue"), window, cx, || hue);
+        let hue = if saturation == 0.0 { kept_hue } else { hue };
         let size = f32::from(m.color_wheel_size);
         let thumb = f32::from(m.color_wheel_thumb);
         let reach = size / 2.0 * saturation;
@@ -163,6 +167,7 @@ impl RenderOnce for ColorWheel {
                     _ => return,
                 };
                 cx.stop_propagation();
+                turned.update(cx, |kept, _| *kept = hue.rem_euclid(360.0));
                 change(&Rgb::from_wheel(hue, saturation), window, cx);
             });
         root
