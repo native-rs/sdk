@@ -209,54 +209,6 @@ impl Catalog {
             .unwrap_or_default()
     }
 }
-impl Catalog {
-    fn look_path(&self) -> PathBuf {
-        self.core_path().with_file_name("look.v1.txt")
-    }
-    /// The look kept for all applications: lines `key=value` as `native_ui::Profile` stores
-    /// them, with the accent of each application in `accent.<app>=`. Unlike the settings above
-    /// it has no single writer: an application changes its own accent, Hub changes any.
-    /// Absent, unreadable or oversized means nothing chosen.
-    pub fn look(&self) -> String {
-        let Ok(file) = File::open(self.look_path()) else {
-            return String::new();
-        };
-        let mut text = String::new();
-        match file.take(LIMIT + 1).read_to_string(&mut text) {
-            Ok(n) if n as u64 <= LIMIT => text,
-            _ => String::new(),
-        }
-    }
-    /// Reads the current text, applies the change and publishes by same-directory rename, so
-    /// a reader sees either the old look or the new one. Two writers at the same instant keep
-    /// the later change only.
-    pub fn edit_look(&self, change: impl FnOnce(&str) -> String) -> io::Result<()> {
-        let next = change(&self.look());
-        if next.len() as u64 > LIMIT {
-            return Err(invalid());
-        }
-        let path = self.look_path();
-        let parent = path.parent().ok_or_else(invalid)?;
-        fs::create_dir_all(parent)?;
-        static SEQ: AtomicU64 = AtomicU64::new(0);
-        let tmp = parent.join(format!(
-            ".look-{}-{}.tmp",
-            std::process::id(),
-            SEQ.fetch_add(1, Ordering::Relaxed)
-        ));
-        let result = fs::write(&tmp, next).and_then(|()| fs::rename(&tmp, path));
-        if result.is_err() {
-            let _ = fs::remove_file(tmp);
-        }
-        result
-    }
-}
-pub fn look() -> String {
-    Catalog::current().map(|c| c.look()).unwrap_or_default()
-}
-pub fn edit_look(change: impl FnOnce(&str) -> String) -> io::Result<()> {
-    Catalog::current()?.edit_look(change)
-}
 pub fn preferences(id: &str) -> Preferences {
     Catalog::current()
         .map(|c| c.preferences(id))
@@ -298,33 +250,6 @@ mod tests {
                 .unwrap()
                 .count(),
             1
-        );
-        fs::remove_dir_all(c.root).unwrap();
-    }
-    #[test]
-    fn look_is_edited_in_place_and_does_not_touch_settings() {
-        let c = profile("look");
-        assert_eq!(c.look(), "");
-        assert!(!c.root.exists());
-        c.edit_look(|text| format!("{text}accent.pack=#3366CC\n"))
-            .unwrap();
-        c.edit_look(|text| format!("{text}accent.hub=teal\n"))
-            .unwrap();
-        assert_eq!(c.look(), "accent.pack=#3366CC\naccent.hub=teal\n");
-        assert_eq!(c.read_core().unwrap(), Settings::default());
-        assert!(
-            c.edit_look(|_| "x".repeat(LIMIT as usize + 1)).is_err(),
-            "an oversized look is refused"
-        );
-        assert_eq!(c.look(), "accent.pack=#3366CC\naccent.hub=teal\n");
-        fs::write(c.look_path(), vec![b'a'; LIMIT as usize + 1]).unwrap();
-        assert_eq!(c.look(), "");
-        assert_eq!(
-            fs::read_dir(c.core_path().parent().unwrap())
-                .unwrap()
-                .count(),
-            1,
-            "no temporary file is left"
         );
         fs::remove_dir_all(c.root).unwrap();
     }
