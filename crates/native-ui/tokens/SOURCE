@@ -1,5 +1,5 @@
 repo: native-rs/design
 file: tokens/native-ui.v2.json
-commit: 61503877d5f221b5fa41acf7628fb90f2e844c41
+commit: ed62da647abbc7aa4634b3b75bf6489c9a6921b8
 revision: 2.11.0
 release: 1.0.0
