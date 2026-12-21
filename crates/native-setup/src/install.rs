@@ -357,6 +357,7 @@ pub fn install(
             ));
         }
     }
+    work.finished();
     Ok(was_running)
 }
 
