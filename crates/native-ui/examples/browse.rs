@@ -11,9 +11,9 @@
 mod app {
     use gpui::{App, Context, Entity, IntoElement, Render, SharedString, Window, prelude::*};
     use native_ui::gpui_kit::{
-        Button, Command, CommandBar, Frame, InputEvent, InputState, List, ListRow, MenuItem,
-        NativeTheme, NavItem, Navigation, SettingsGroup, SettingsPage, SettingsRow, Slider, Switch,
-        TextField, WindowSpec, group, init, open_window,
+        AccentPicker, Button, Command, CommandBar, Frame, InputEvent, InputState, List, ListRow,
+        MenuItem, NativeTheme, NavItem, Navigation, SettingsGroup, SettingsPage, SettingsRow,
+        Slider, Switch, TextField, WindowSpec, group, init, open_window,
     };
     use native_ui::{Accent, Density, Icon, Material, Profile, ThemeMode};
 
@@ -217,13 +217,10 @@ mod app {
                 vec![
                     NavItem::new(Icon::PaintBrush, "Оформление"),
                     NavItem::new(Icon::Edit, "Редактор"),
+                    NavItem::new(Icon::PaintBrush, "Цвет"),
                 ],
                 self.section,
-                if self.section == 0 {
-                    "Оформление"
-                } else {
-                    "Редактор"
-                },
+                ["Оформление", "Редактор", "Цвет"][self.section],
             )
             .on_section(cx.listener(|this, section: &usize, _, cx| {
                 this.section = *section;
@@ -268,6 +265,31 @@ mod app {
                                         }),
                                 ),
                         ),
+                )
+            } else if self.section == 2 {
+                // Any colour of the wheel is an accent: the theme makes it lighter or darker
+                // until it reads, so brightness is not chosen.
+                page.group(
+                    SettingsGroup::new("Акцент программы").row(
+                        SettingsRow::new("Свой цвет")
+                            .description("Тон по кругу, насыщенность от центра к краю")
+                            .control(
+                                AccentPicker::new(
+                                    "accent-picker",
+                                    profile.accent,
+                                    Accent::of_app("hub"),
+                                    "Кнопка",
+                                    "Выбранная строка",
+                                    "Цвет приложения",
+                                )
+                                .on_change(
+                                    |accent: &Accent, _, cx| {
+                                        let accent = *accent;
+                                        Self::set_profile(move |p| p.accent = accent, cx)
+                                    },
+                                ),
+                            ),
+                    ),
                 )
             } else {
                 page.group(

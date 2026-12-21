@@ -160,6 +160,11 @@ try {
     # The profile is changed while the program runs: accent, material, density.
     [void][Shot]::MoveWindow($handle, 8, 8, 936, 628, $true)
     Send-Click 100 -60
+    # Any colour is picked on the wheel of the third page; the click lands in its lower right.
+    Send-Click 337 243
+    $null = Save-Frame 'browse-accent-wheel'
+    Send-Click 605 365
+    $null = Save-Frame 'browse-accent-custom'
     # The accent fills the slider of the second page, so each accent is shown there.
     foreach ($accent in @(@('graphite', 516), @('green', 608), @('orange', 710), @('rose', 814))) {
         Send-Click 337 167
