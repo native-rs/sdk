@@ -3,10 +3,12 @@
 #[cfg(feature = "gpui")]
 pub mod gpui_kit;
 mod icon;
+mod look;
 mod profile;
 mod style;
 
 pub use icon::{FileKind, ICON_FONT, ICON_FONT_FALLBACK, Icon};
+pub use look::{edit_look, edit_look_in, look, look_in};
 pub use profile::{
     ACCENT_CONTRAST, Accent, Density, Material, Profile, SELECTED_CONTRAST, ThemeMode, UnknownValue,
 };
