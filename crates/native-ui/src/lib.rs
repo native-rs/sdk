@@ -6,7 +6,7 @@ mod icon;
 mod profile;
 mod style;
 
-pub use icon::{ICON_FONT, ICON_FONT_FALLBACK, Icon};
+pub use icon::{FileKind, ICON_FONT, ICON_FONT_FALLBACK, Icon};
 pub use profile::{ACCENT_CONTRAST, Accent, Density, Material, Profile, ThemeMode, UnknownValue};
 pub use style::{Control, Fill, Paint};
 

@@ -183,6 +183,17 @@ pub(crate) fn fill(fill: Fill) -> Rgba {
     }
 }
 
+/// The type mark of a file without a Shell icon, `size` DIP square. A list of real files and
+/// folders shows the icons Windows gives instead.
+pub fn file_mark(kind: crate::FileKind, size: f32) -> gpui::Img {
+    use gpui::{Image, ImageFormat, img};
+    use std::sync::{Arc, OnceLock};
+    static MARKS: [OnceLock<Arc<Image>>; 5] = [const { OnceLock::new() }; 5];
+    let mark = MARKS[kind as usize]
+        .get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Svg, kind.svg().to_vec())));
+    img(mark.clone()).size(px(size)).flex_shrink_0()
+}
+
 /// Puts a [`Paint`] on an element: fill, text colour, border or keyboard ring, opacity.
 /// The ring replaces the border and sits inside the element, so nothing moves when it shows.
 pub fn painted<E: Styled>(element: E, paint: Paint, theme: &Theme) -> E {
