@@ -317,6 +317,46 @@ fn historical_run_allows_only_audited_release_targets() {
     }
 }
 
+// Use the original verified open file, not a second lookup by path. DELETE is
+// the access already required by the existing rename; this is only an access
+// check against outstanding sharing restrictions, with no disposition flags.
+#[cfg(target_pointer_width = "64")]
+fn probe_legacy_hub_uninstaller(verified: &File) -> io::Result<()> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows::Win32::Storage::FileSystem::{DELETE, ReOpenFile};
+
+    let probe = unsafe {
+        ReOpenFile(
+            HANDLE(verified.as_raw_handle()),
+            DELETE.0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            Default::default(),
+        )
+    }
+    .map_err(io::Error::other)?;
+    // No rename/delete operation is issued. Do not retain delete access.
+    drop(unsafe { OwnedHandle::from_raw_handle(probe.0) });
+    Ok(())
+}
+
+#[cfg(all(test, target_pointer_width = "64"))]
+#[test]
+fn legacy_hub_uninstaller_probe_observes_sharing_without_modifying_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Uninstall.exe");
+    std::fs::write(&path, b"preserve").unwrap();
+    let verified = File::open(&path).unwrap();
+    let blocker = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ.0)
+        .open(&path)
+        .unwrap();
+    assert!(probe_legacy_hub_uninstaller(&verified).is_err());
+    drop(blocker);
+    probe_legacy_hub_uninstaller(&verified).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"preserve");
+}
+
 #[cfg(target_pointer_width = "64")]
 pub(crate) struct Import {
     known: &'static Known,
@@ -362,6 +402,14 @@ impl Import {
             .iter()
             .map(|f| read_fingerprint(&dir, f, true))
             .collect::<io::Result<Vec<_>>>()?;
+        if known.id == "native.hub" && manifest.version == "0.6.14" {
+            let index = known
+                .files
+                .iter()
+                .position(|(name, _, _)| *name == "Uninstall.exe")
+                .ok_or_else(invalid)?;
+            probe_legacy_hub_uninstaller(&originals[index])?;
+        }
         Ok(Self {
             known,
             dir,
@@ -426,4 +474,28 @@ impl Import {
         }
         Ok(())
     }
+}
+
+#[test]
+fn hub_0614_migration_is_limited_to_four_original_nsis_installations() {
+    let targets: Vec<_> = KNOWN
+        .iter()
+        .filter(|row| row.to.contains(&"0.6.14"))
+        .collect();
+    assert_eq!(targets.len(), 4);
+    let from: Vec<_> = targets.iter().map(|row| row.from).collect();
+    assert_eq!(from, ["0.6.0", "0.6.1", "0.6.2", "0.6.3"]);
+    for row in targets {
+        assert_eq!(row.id, "native.hub");
+        assert_eq!(row.arp, "native.Hub.Preview_is1");
+        assert_eq!(row.dir, "native/Hub Preview");
+        assert_eq!(row.exe, "Hub.exe");
+        assert_eq!(
+            row.to,
+            ["0.6.9", "0.6.10", "0.6.11", "0.6.12", "0.6.13", "0.6.14"]
+        );
+        assert!(row.files.iter().any(|f| f.0 == "Hub.exe"));
+        assert!(row.files.iter().any(|f| f.0 == "Uninstall.exe"));
+    }
+    assert!(KNOWN.iter().all(|row| !row.to.contains(&"0.6.15")));
 }

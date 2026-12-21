@@ -236,3 +236,21 @@ fn stored_profiles_recover_only_unsupported_values() {
     assert_eq!(Profile::from_stored("dark\n").mode, ThemeMode::Dark);
     assert_eq!(Profile::from_stored(&saved.stored()), saved);
 }
+
+#[test]
+fn file_kind_follows_the_extension() {
+    use native_ui::FileKind::{self, *};
+    for (name, folder, kind) in [
+        ("Отчёт.PDF", false, Pdf),
+        ("C:\\Docs.v2\\table.csv", false, Sheet),
+        ("a/b.docx", false, Word),
+        ("archive.tar.gz", false, Text),
+        ("dir.pdf/readme", false, Text),
+        ("Папка.xlsx", true, Folder),
+    ] {
+        assert_eq!(FileKind::of(name, folder), kind, "{name}");
+    }
+    for kind in FileKind::ALL {
+        assert!(kind.svg().starts_with(b"<svg"));
+    }
+}

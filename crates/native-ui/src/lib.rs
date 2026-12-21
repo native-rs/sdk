@@ -6,13 +6,17 @@ mod icon;
 mod profile;
 mod style;
 
-pub use icon::{ICON_FONT, ICON_FONT_FALLBACK, Icon};
+pub use icon::{FileKind, ICON_FONT, ICON_FONT_FALLBACK, Icon};
 pub use profile::{ACCENT_CONTRAST, Accent, Density, Material, Profile, ThemeMode, UnknownValue};
 pub use style::{Control, Fill, Paint};
 
 /// Inter static faces with Latin and Cyrillic. See the bundled SIL Open Font License.
 #[cfg(feature = "inter")]
 pub const INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-400Regular.ttf");
+#[cfg(feature = "inter")]
+pub const INTER_MEDIUM: &[u8] = include_bytes!("../assets/fonts/Inter-500Medium.ttf");
+#[cfg(feature = "inter")]
+pub const INTER_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-600SemiBold.ttf");
 #[cfg(feature = "inter")]
 pub const INTER_BOLD: &[u8] = include_bytes!("../assets/fonts/Inter-700Bold.ttf");
 
