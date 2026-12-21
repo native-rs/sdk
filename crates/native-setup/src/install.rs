@@ -306,6 +306,7 @@ pub fn install(
     // permission to replace a user's shortcut or to re-enable their integrations.
     #[cfg(target_pointer_width = "64")]
     if legacy.is_some() {
+        work.finished();
         return Ok(was_running);
     }
     let link = link(&manifest);
@@ -381,6 +382,7 @@ pub fn install(
             ));
         }
     }
+    work.finished();
     Ok(was_running)
 }
 
