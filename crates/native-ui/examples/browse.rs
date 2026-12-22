@@ -11,9 +11,9 @@
 mod app {
     use gpui::{App, Context, Entity, IntoElement, Render, SharedString, Window, prelude::*};
     use native_ui::gpui_kit::{
-        AccentPicker, Button, Command, CommandBar, Frame, InputEvent, InputState, List, ListRow,
-        MenuItem, NativeTheme, NavItem, Navigation, SettingsGroup, SettingsPage, SettingsRow,
-        Slider, Switch, TextField, WindowSpec, group, init, open_window,
+        AccentPicker, Button, Checkbox, Command, CommandBar, Frame, InputEvent, InputState, List,
+        ListRow, MenuItem, NativeTheme, NavItem, Navigation, Select, SettingsGroup, SettingsPage,
+        SettingsRow, Slider, Switch, TextField, WindowSpec, group, init, open_window,
     };
     use native_ui::{Accent, Density, Icon, Material, Profile, ThemeMode};
 
@@ -86,6 +86,8 @@ mod app {
         section: usize,
         autosave: bool,
         text_scale: f32,
+        format: usize,
+        backup: bool,
         said: SharedString,
     }
 
@@ -109,6 +111,8 @@ mod app {
                 section: 0,
                 autosave: true,
                 text_scale: 0.5,
+                format: 0,
+                backup: true,
                 said: "Готово".into(),
             }
         }
@@ -316,6 +320,35 @@ mod app {
                                         cx.notify();
                                     }),
                                 )),
+                        )
+                        .row(
+                            SettingsRow::new("Резервная копия")
+                                .icon(Icon::Save)
+                                .control(
+                                    Checkbox::new("backup", "Хранить прежнюю версию", self.backup)
+                                        .on_toggle(cx.listener(|this, on: &bool, _, cx| {
+                                            this.backup = *on;
+                                            cx.notify();
+                                        })),
+                                ),
+                        )
+                        .row(
+                            SettingsRow::new("Формат резервной копии")
+                                .icon(Icon::Document)
+                                .control(
+                                    Select::new(
+                                        "format",
+                                        "Формат резервной копии",
+                                        ["Обычный текст", "Markdown", "Форматированный текст"],
+                                        self.format,
+                                    )
+                                    .width(gpui::px(200.))
+                                    .disabled(!self.backup)
+                                    .on_change(cx.listener(|this, index: &usize, _, cx| {
+                                        this.format = *index;
+                                        cx.notify();
+                                    })),
+                                ),
                         ),
                 )
             }

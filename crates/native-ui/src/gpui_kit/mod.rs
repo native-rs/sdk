@@ -8,6 +8,7 @@
 //! A part the catalog does not have (a table, a chart, a canvas) is drawn by the program
 //! itself with [`custom`], from the same [`NativeTheme`] and [`Icon`](crate::Icon)s.
 
+mod choice;
 mod color;
 mod controls;
 mod dialog;
@@ -20,6 +21,7 @@ mod settings;
 mod states;
 mod window;
 
+pub use choice::{Checkbox, Select};
 pub use color::{AccentPicker, ColorWheel};
 pub use controls::{
     Badge, Button, IconButton, Keys, Progress, Slider, Switch, group, icon, icon_in,

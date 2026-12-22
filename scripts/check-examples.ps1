@@ -82,6 +82,57 @@ function Send-Click([int]$X, [int]$Y, [switch]$Right) {
     Start-Sleep -Milliseconds 400
 }
 
+# Read the actual desktop accessibility tree, not the sample's internal state.
+function Get-ChoiceElement([string]$Id) {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($script:handle)
+    $where = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)
+    for ($i = 0; $i -lt 20; $i++) {
+        $el = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $where)
+        if ($null -ne $el) { return $el }
+        Start-Sleep -Milliseconds 100
+    }
+    throw "Control absent from accessibility tree: $Id"
+}
+
+function Assert-ChoiceControls {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $combo = Get-ChoiceElement 'format'
+    if ($combo.Current.ControlType -ne [System.Windows.Automation.ControlType]::ComboBox) { throw 'Expected ComboBox' }
+    $name = $combo.Current.Name
+    if ([string]::IsNullOrWhiteSpace($name)) { throw 'Missing setting name' }
+    $combo.SetFocus()
+    $valuePattern = [System.Windows.Automation.ValuePattern]::Pattern
+    $first = $combo.GetCurrentPattern($valuePattern).Current.Value
+    Send-Key $VK.End
+    $combo = Get-ChoiceElement 'format'
+    if ($combo.GetCurrentPattern($valuePattern).Current.Value -eq $first) { throw 'End did not change the selected value' }
+    if ($combo.Current.Name -ne $name) { throw 'The setting name changed with the selected value' }
+    Send-Key $VK.Home
+    $expand = [System.Windows.Automation.ExpandCollapsePattern]::Pattern
+    $combo.GetCurrentPattern($expand).Expand()
+    Start-Sleep -Milliseconds 250
+    if ((Get-ChoiceElement 'format').GetCurrentPattern($expand).Current.ExpandCollapseState -ne 'Expanded') { throw 'Expand did not open list' }
+    (Get-ChoiceElement 'format').GetCurrentPattern($expand).Collapse()
+    Start-Sleep -Milliseconds 250
+    if ((Get-ChoiceElement 'format').GetCurrentPattern($expand).Current.ExpandCollapseState -ne 'Collapsed') { throw 'Collapse did not close list' }
+    $box = Get-ChoiceElement 'backup'
+    if ($box.Current.ControlType -ne [System.Windows.Automation.ControlType]::CheckBox) { throw 'Expected CheckBox' }
+    $toggle = [System.Windows.Automation.TogglePattern]::Pattern
+    $before = $box.GetCurrentPattern($toggle).Current.ToggleState
+    $box.SetFocus()
+    Send-Key $VK.Space
+    if ((Get-ChoiceElement 'backup').GetCurrentPattern($toggle).Current.ToggleState -eq $before) { throw 'Space did not toggle checkbox' }
+    $unused = $null
+    # AccessKit may still offer the platform pattern for the ComboBox role: the
+    # disabled control must not advertise an expandable state or open a list.
+    if ((Get-ChoiceElement 'format').TryGetCurrentPattern($expand, [ref]$unused)) {
+        if ($unused.Current.ExpandCollapseState -ne 'LeafNode') { throw 'Disabled dropdown advertises expansion' }
+    }
+    Send-Key $VK.Space
+    if ((Get-ChoiceElement 'backup').GetCurrentPattern($toggle).Current.ToggleState -ne $before) { throw 'Second Space did not restore checkbox' }
+}
+
 function Start-Example([string]$Name, [string]$Profile) {
     $env:NATIVE_PROFILE = $Profile
     $script:process = Start-Process "target/debug/examples/$Name.exe" -PassThru
@@ -143,6 +194,13 @@ try {
     Send-Key $VK.F2
     Send-Key $VK.F2
     $null = Save-Frame 'browse-light-settings'
+    Send-Click 300 205
+    $null = Save-Frame 'browse-light-editor'
+    Assert-ChoiceControls
+    (Get-ChoiceElement 'format').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+    $null = Save-Frame 'browse-light-editor-list'
+    Send-Key $VK.Esc
+    Send-Click 300 167
     $rect = Get-Bounds
     [void][Shot]::MoveWindow($handle, $rect.Left, $rect.Top, 460, 560, $true)
     $null = Save-Frame 'browse-light-settings-narrow'
