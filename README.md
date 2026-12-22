@@ -50,11 +50,15 @@ let (tint, opacity) = theme.frame();                       // подложка �
 
 `Profile::from_stored()` читает старую тему из одной строки и восстанавливает только неизвестные поля значениями по умолчанию. Для строгой проверки перед сохранением используйте `Profile::parse()`. Сохраняйте профиль через `Profile::stored()`.
 
+У каждого приложения свой акцент из Design: `Profile::from_stored_for(&stored, "pack")` берёт цвет, выбранный человеком для этого приложения (строка `accent.pack=` общего профиля), иначе `Accent::of_app("pack")`. `Profile::with_app_accent(&stored, "pack", Some(accent))` записывает выбор, `None` возвращает цвет приложения. Выбранная строка (`colors.selected`) получает тон акцента.
+
 В текущей ветке `native_ui::desktop` содержит размеры окон и панелей в DIP из [Design](https://github.com/native-rs/design/blob/main/tokens/desktop.v1.json). Константы генерируются при сборке и доступны без GPUI. Для этой возможности используйте ревизию SDK с модулем desktop. Значки файлов, папок и дисков программа запрашивает у Windows Shell.
 
 ### Готовые компоненты
 
-С feature `gpui` модуль `gpui_kit` даёт каталог Design: `Frame`, `CommandBar`, `Navigation`, `Tabs`, `List`, `Menu`, `SettingsPage`, `TextField`, `Button`, `IconButton`, `Switch`, `Slider`, `Select`, `Checkbox`, `Dialog`, `Progress`, `ProgressRow`, `Banner`, `Loading`, `Empty`. `List::tiles(true)` показывает те же элементы сеткой плиток с тем же выбором, меню и клавишами; `Dialog::action` добавляет в диалог дополнительные действия. `file_mark(FileKind::of(имя, папка), размер)` рисует цветной знак типа файла там, где значка Windows нет: внутри архива или для имени из буфера обмена. Программа передаёт данные, подписи и обработчики. Оформление, состояния, фокус, Tab и стрелки, Enter, пробел и Escape обеспечивает SDK. У элементов с `on_click` GPUI сам вызывает обработчик по Enter и пробелу; повторный вызов из `on_key_down` выполнит действие дважды.
+С feature `gpui` модуль `gpui_kit` даёт каталог Design: `Frame`, `CommandBar`, `Navigation`, `Tabs`, `List`, `Menu`, `SettingsPage`, `TextField`, `Button`, `IconButton`, `Switch`, `Slider`, `Select`, `Checkbox`, `ColorWheel`, `AccentPicker`, `Dialog`, `Progress`, `ProgressRow`, `Banner`, `Loading`, `Empty`. `List::tiles(true)` показывает те же элементы сеткой плиток с тем же выбором, меню и клавишами; `Dialog::action` добавляет в диалог дополнительные действия. `file_mark(FileKind::of(имя, папка), размер)` рисует цветной знак типа файла там, где значка Windows нет: внутри архива или для имени из буфера обмена. Программа передаёт данные, подписи и обработчики. Оформление, состояния, фокус, Tab и стрелки, Enter, пробел и Escape обеспечивает SDK. У элементов с `on_click` GPUI сам вызывает обработчик по Enter и пробелу; повторный вызов из `on_key_down` выполнит действие дважды.
+
+`AccentPicker` — выбор акцента: круг (`ColorWheel`: тон по углу, насыщенность от центра), образец кнопки и выбранной строки, возврат к цвету приложения. Яркость не выбирается: `Accent::Custom` сам подгоняет цвет под тему.
 
 `NativeTheme::set_profile(profile, cx)` меняет тему, акцент, плотность и материал во всех окнах во время работы. При `ThemeMode::System` окно само следует за темой Windows.
 
@@ -128,6 +132,15 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 ## Core · общие настройки
 
 Hub сохраняет пользовательский профиль в `%LOCALAPPDATA%\native\core\settings.v1.json`. Клиенты читают его независимо от Hub и Bridge. Если файла нет, формат неизвестен или связь отключена для самого приложения, клиент получает системную тему и включённые уведомления. Явная локальная тема приложения имеет приоритет.
+
+Акцент каждого приложения лежит рядом, в `look.v1.txt`, строками `accent.<приложение>=`. Этот файл меняют и Hub, и само приложение, поэтому он отделён от `settings.v1.json` с единственным писателем и читается через `native-ui`:
+
+```rust
+let profile = Profile::from_stored_for(&native_ui::look(), "pack");
+native_ui::edit_look(|text| Profile::with_app_accent(text, "pack", Some(accent)))?;
+```
+
+Файл, который не удалось прочитать, `edit_look` не заменяет.
 
 ```rust
 use native_contracts::core;

@@ -3,11 +3,15 @@
 #[cfg(feature = "gpui")]
 pub mod gpui_kit;
 mod icon;
+mod look;
 mod profile;
 mod style;
 
 pub use icon::{FileKind, ICON_FONT, ICON_FONT_FALLBACK, Icon};
-pub use profile::{ACCENT_CONTRAST, Accent, Density, Material, Profile, ThemeMode, UnknownValue};
+pub use look::{edit_look, edit_look_in, look, look_in};
+pub use profile::{
+    ACCENT_CONTRAST, Accent, Density, Material, Profile, SELECTED_CONTRAST, ThemeMode, UnknownValue,
+};
 pub use style::{Control, Fill, Paint};
 
 /// Inter static faces with Latin and Cyrillic. See the bundled SIL Open Font License.
@@ -56,6 +60,39 @@ impl Rgb {
             channel(self.1, other.1),
             channel(self.2, other.2),
         )
+    }
+
+    /// The colour at a point of the colour wheel: `hue` in degrees around it, `saturation`
+    /// from 0 at the centre (white) to 1 at the rim. Brightness is not chosen there: an
+    /// accent is made lighter or darker by the theme it is drawn in.
+    pub fn from_wheel(hue: f32, saturation: f32) -> Self {
+        let hue = hue.rem_euclid(360.0) / 60.0;
+        let saturation = saturation.clamp(0.0, 1.0);
+        let channel = |offset: f32| {
+            let k = (offset + hue).rem_euclid(6.0);
+            let share = 1.0 - saturation * k.min(4.0 - k).clamp(0.0, 1.0);
+            (share * 255.0).round() as u8
+        };
+        Self(channel(5.0), channel(3.0), channel(1.0))
+    }
+
+    /// Where this colour is on the colour wheel: hue in degrees, saturation `0.0..=1.0`.
+    /// Its brightness is dropped, so a dark colour and its bright form share a point.
+    pub fn wheel(self) -> (f32, f32) {
+        let [r, g, b] = [self.0, self.1, self.2].map(f32::from);
+        let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+        let span = max - min;
+        if span == 0.0 {
+            return (0.0, 0.0);
+        }
+        let hue = if max == r {
+            (g - b) / span
+        } else if max == g {
+            (b - r) / span + 2.0
+        } else {
+            (r - g) / span + 4.0
+        };
+        ((hue * 60.0).rem_euclid(360.0), span / max)
     }
 
     pub fn contrast(self, other: Self) -> f64 {
@@ -189,6 +226,12 @@ pub struct Metrics {
     pub command_labels_below: u16,
     /// Below this window width a settings row puts its control under the text.
     pub settings_stack_below: u16,
+    pub app_mark_size: u16,
+    pub app_mark_radius: u16,
+    pub meter_width: u16,
+    pub meter_height: u16,
+    pub color_wheel_size: u16,
+    pub color_wheel_thumb: u16,
 }
 
 /// The hover fill: a tint laid over whatever surface is under the pointer.
@@ -198,6 +241,8 @@ pub struct Wash {
     pub hover_opacity: f32,
     /// How much of a control that cannot be used stays visible.
     pub disabled_opacity: f32,
+    /// The share of the accent in the fill of a selected row.
+    pub accent_opacity: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

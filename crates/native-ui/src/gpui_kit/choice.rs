@@ -17,6 +17,7 @@ use gpui::{
 #[derive(IntoElement)]
 pub struct Select {
     id: ElementId,
+    name: SharedString,
     options: Vec<SharedString>,
     selected: usize,
     width: Option<Pixels>,
@@ -25,14 +26,16 @@ pub struct Select {
 }
 
 impl Select {
-    /// `selected` is an index into `options`.
+    /// `selected` is an index into `options`; `name` is the stable name of the setting for assistive technology.
     pub fn new(
         id: impl Into<ElementId>,
+        name: impl Into<SharedString>,
         options: impl IntoIterator<Item = impl Into<SharedString>>,
         selected: usize,
     ) -> Self {
         Self {
             id: id.into(),
+            name: name.into(),
             options: options.into_iter().map(Into::into).collect(),
             selected,
             width: None,
@@ -65,6 +68,9 @@ impl RenderOnce for Select {
         let m = theme.metrics;
         let (open, is_open) = kept(sub_id(&self.id, "open"), window, cx, || false);
         let off = self.disabled || self.options.is_empty() || self.on_change.is_none();
+        if off && is_open {
+            open.update(cx, |open, _| *open = false);
+        }
         let state = Interaction {
             disabled: off,
             ..Default::default()
@@ -110,27 +116,32 @@ impl RenderOnce for Select {
             shut.update(cx, |s, _| *s = is_open)
         })
         .role(gpui::Role::ComboBox)
-        .aria_label(label.clone())
-        .aria_expanded(is_open)
-        .on_a11y_action(gpui::AccessibleAction::Expand, {
-            let open = open.clone();
-            move |_, _, cx| {
-                open.update(cx, |o, cx| {
-                    *o = true;
-                    cx.notify();
+        .accessibility_id(self.id.to_string())
+        .aria_label(self.name)
+        .aria_value(label.clone())
+        .when(!off, |element| {
+            element
+                .aria_expanded(is_open)
+                .on_a11y_action(gpui::AccessibleAction::Expand, {
+                    let open = open.clone();
+                    move |_, _, cx| {
+                        open.update(cx, |o, cx| {
+                            *o = true;
+                            cx.notify();
+                        })
+                    }
                 })
-            }
-        })
-        .on_a11y_action(gpui::AccessibleAction::Collapse, {
-            let open = open.clone();
-            move |_, window, cx| {
-                // The list held the focus; without this the arrows would go nowhere.
-                window.focus(&back, cx);
-                open.update(cx, |o, cx| {
-                    *o = false;
-                    cx.notify();
+                .on_a11y_action(gpui::AccessibleAction::Collapse, {
+                    let open = open.clone();
+                    move |_, window, cx| {
+                        // The list held the focus; without this the arrows would go nowhere.
+                        window.focus(&back, cx);
+                        open.update(cx, |o, cx| {
+                            *o = false;
+                            cx.notify();
+                        })
+                    }
                 })
-            }
         })
         .child(div().min_w_0().truncate().child(label))
         .child(icon_in(Icon::ChevronUpDown, paint.muted, cx))
@@ -249,7 +260,7 @@ impl RenderOnce for Checkbox {
         let (m, c) = (theme.metrics, theme.colors);
         let checked = self.checked;
         let state = Interaction {
-            disabled: self.disabled,
+            disabled: self.disabled || self.on_toggle.is_none(),
             ..Default::default()
         };
         let click = self.on_toggle.map(|toggle| {
@@ -269,6 +280,7 @@ impl RenderOnce for Checkbox {
         } else {
             tick.border_1().border_color(gpui_rgb(c.muted))
         };
+        let accessibility_id = self.id.to_string();
         pressable(self.id, Control::Row, state, click, None, window, cx)
             .h(dip(m.button_height))
             .justify_start()
@@ -277,6 +289,7 @@ impl RenderOnce for Checkbox {
             // The box, not the hover wash, lines up with the text above it.
             .ml(-dip(m.gap_sm))
             .role(gpui::Role::CheckBox)
+            .accessibility_id(accessibility_id)
             .aria_label(self.label.clone())
             .aria_toggled(if checked {
                 gpui::Toggled::True

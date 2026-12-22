@@ -11,8 +11,8 @@
 mod app {
     use gpui::{App, Context, Entity, IntoElement, Render, SharedString, Window, prelude::*};
     use native_ui::gpui_kit::{
-        Button, Checkbox, Command, CommandBar, Frame, InputEvent, InputState, List, ListRow,
-        MenuItem, NativeTheme, NavItem, Navigation, Select, SettingsGroup, SettingsPage,
+        AccentPicker, Button, Checkbox, Command, CommandBar, Frame, InputEvent, InputState, List,
+        ListRow, MenuItem, NativeTheme, NavItem, Navigation, Select, SettingsGroup, SettingsPage,
         SettingsRow, Slider, Switch, TextField, WindowSpec, group, init, open_window,
     };
     use native_ui::{Accent, Density, Icon, Material, Profile, ThemeMode};
@@ -112,7 +112,7 @@ mod app {
                 autosave: true,
                 text_scale: 0.5,
                 format: 0,
-                backup: false,
+                backup: true,
                 said: "Готово".into(),
             }
         }
@@ -221,13 +221,10 @@ mod app {
                 vec![
                     NavItem::new(Icon::PaintBrush, "Оформление"),
                     NavItem::new(Icon::Edit, "Редактор"),
+                    NavItem::new(Icon::PaintBrush, "Цвет"),
                 ],
                 self.section,
-                if self.section == 0 {
-                    "Оформление"
-                } else {
-                    "Редактор"
-                },
+                ["Оформление", "Редактор", "Цвет"][self.section],
             )
             .on_section(cx.listener(|this, section: &usize, _, cx| {
                 this.section = *section;
@@ -273,6 +270,31 @@ mod app {
                                 ),
                         ),
                 )
+            } else if self.section == 2 {
+                // Any colour of the wheel is an accent: the theme makes it lighter or darker
+                // until it reads, so brightness is not chosen.
+                page.group(
+                    SettingsGroup::new("Акцент программы").row(
+                        SettingsRow::new("Свой цвет")
+                            .description("Тон по кругу, насыщенность от центра к краю")
+                            .control(
+                                AccentPicker::new(
+                                    "accent-picker",
+                                    profile.accent,
+                                    Accent::of_app("hub"),
+                                    "Кнопка",
+                                    "Выбранная строка",
+                                    "Цвет приложения",
+                                )
+                                .on_change(
+                                    |accent: &Accent, _, cx| {
+                                        let accent = *accent;
+                                        Self::set_profile(move |p| p.accent = accent, cx)
+                                    },
+                                ),
+                            ),
+                    ),
+                )
             } else {
                 page.group(
                     SettingsGroup::new("Сохранение и текст")
@@ -300,22 +322,6 @@ mod app {
                                 )),
                         )
                         .row(
-                            SettingsRow::new("Формат новой заметки")
-                                .icon(Icon::Document)
-                                .control(
-                                    Select::new(
-                                        "format",
-                                        ["Обычный текст", "Markdown", "Форматированный текст"],
-                                        self.format,
-                                    )
-                                    .width(gpui::px(200.))
-                                    .on_change(cx.listener(|this, index: &usize, _, cx| {
-                                        this.format = *index;
-                                        cx.notify();
-                                    })),
-                                ),
-                        )
-                        .row(
                             SettingsRow::new("Резервная копия")
                                 .icon(Icon::Save)
                                 .control(
@@ -324,6 +330,24 @@ mod app {
                                             this.backup = *on;
                                             cx.notify();
                                         })),
+                                ),
+                        )
+                        .row(
+                            SettingsRow::new("Формат резервной копии")
+                                .icon(Icon::Document)
+                                .control(
+                                    Select::new(
+                                        "format",
+                                        "Формат резервной копии",
+                                        ["Обычный текст", "Markdown", "Форматированный текст"],
+                                        self.format,
+                                    )
+                                    .width(gpui::px(200.))
+                                    .disabled(!self.backup)
+                                    .on_change(cx.listener(|this, index: &usize, _, cx| {
+                                        this.format = *index;
+                                        cx.notify();
+                                    })),
                                 ),
                         ),
                 )
