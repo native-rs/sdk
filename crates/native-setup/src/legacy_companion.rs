@@ -51,6 +51,8 @@ struct Known {
 }
 
 include!("legacy_companion_fingerprints.rs");
+#[path = "legacy_apps.rs"]
+mod legacy_apps;
 
 const ARP_BASE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
 
@@ -270,7 +272,7 @@ fn check(known: &Known) -> io::Result<Verdict> {
 
 fn select(manifest: &Manifest) -> io::Result<Option<&'static Known>> {
     let dir = manifest.dir.replace('\\', "/");
-    let mut families = KNOWN.iter().filter(|row| {
+    let mut families = KNOWN.iter().chain(legacy_apps::ROWS).filter(|row| {
         manifest.id == row.id
             && manifest.arp == row.arp
             && manifest.exe == row.exe
@@ -376,10 +378,7 @@ impl Import {
             || manifest.register != known.register
             || manifest.unregister != known.unregister
             || !manifest.keep.is_empty()
-            || !manifest.keys.is_empty()
-            || !manifest.links.is_empty()
-            || !manifest.registry.is_empty()
-            || !manifest.obsolete.is_empty()
+            || !legacy_apps::only_audited_actions(known, manifest)
             || !manifest.files.is_empty()
             || !manifest.aumid.is_empty()
         {
@@ -402,7 +401,9 @@ impl Import {
             .iter()
             .map(|f| read_fingerprint(&dir, f, true))
             .collect::<io::Result<Vec<_>>>()?;
-        if known.id == "native.hub" && matches!(manifest.version.as_str(), "0.6.14" | "0.6.15") {
+        if (known.id == "native.hub" && matches!(manifest.version.as_str(), "0.6.14" | "0.6.15"))
+            || matches!(known.id, "native.flow" | "native.clip")
+        {
             let index = known
                 .files
                 .iter()
@@ -416,6 +417,10 @@ impl Import {
             _directories: dirs,
             _originals: originals,
         })
+    }
+
+    pub(crate) fn preserve_user_routes(&self, installed: &mut Manifest) {
+        legacy_apps::preserve_user_routes(self.known, &self.dir, installed);
     }
 
     pub(crate) fn prior(&self) -> Manifest {
