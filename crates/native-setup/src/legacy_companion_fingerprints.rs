@@ -13,7 +13,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Peek.Preview_is1",
         display: "Peek Preview",
         from: "0.1.0",
-        to: &["0.1.1", "0.1.2"],
+        to: &["0.1.1", "0.1.2", "0.1.3"],
         register: &[],
         unregister: &[],
         files: &[
@@ -32,7 +32,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Find.Preview_is1",
         display: "Find Preview",
         from: "0.1.0",
-        to: &["0.1.1", "0.1.2"],
+        to: &["0.1.1", "0.1.2", "0.1.3"],
         register: &[],
         unregister: &[],
         files: &[
@@ -51,7 +51,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Disk.Preview_is1",
         display: "Disk Preview",
         from: "0.1.0",
-        to: &["0.1.1", "0.1.2"],
+        to: &["0.1.1", "0.1.2", "0.1.3"],
         register: &[],
         unregister: &[],
         files: &[
@@ -154,3 +154,19 @@ const KNOWN: [Known; 8] = [
         ],
     },
 ];
+
+#[cfg(test)]
+#[test]
+fn companion_013_accepts_only_the_three_pinned_original_packages() {
+    let ids = ["native.peek", "native.find", "native.disk"];
+    let rows: Vec<_> = KNOWN.iter().filter(|row| ids.contains(&row.id)).collect();
+    assert_eq!(rows.len(), 3);
+    for id in ids {
+        let row = rows.iter().find(|row| row.id == id).unwrap();
+        assert_eq!(row.from, "0.1.0");
+        assert_eq!(row.to, ["0.1.1", "0.1.2", "0.1.3"]);
+        assert!(row.files.iter().any(|file| file.0 == row.exe));
+        assert!(row.files.iter().any(|file| file.0 == "Uninstall.exe"));
+        assert!(row.files.iter().any(|file| file.0 == "native.json"));
+    }
+}
