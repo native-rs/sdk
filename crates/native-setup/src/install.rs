@@ -217,6 +217,10 @@ pub fn install(
         replacements.push((rel.clone(), staging.join(rel)));
     }
     let mut installed = manifest.clone();
+    #[cfg(target_pointer_width = "64")]
+    if let Some(import) = legacy.as_ref() {
+        import.preserve_user_routes(&mut installed);
+    }
     installed.files = files.into_iter().filter(|f| !user_file(f)).collect();
     let uninstaller = folder.join(UNINSTALLER);
     let next_uninstaller = work.path.join("pending-uninstaller");
