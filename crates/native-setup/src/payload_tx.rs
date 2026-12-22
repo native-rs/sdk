@@ -33,7 +33,113 @@ fn plain_meta(path: &Path) -> io::Result<Option<fs::Metadata>> {
     }
 }
 
+// This guard serializes *new* installers, including recovery and the gap between
+// parking an abandoned workspace and mkdir. Old installers only understand STAGE:
+// never adopt or move an unmarked legacy directory, even if it is empty.
+const GUARD: &str = ".native-update-owner-v2";
+const PARK: &str = ".native-update-preserved-v2";
+const SAFE: &str = "safe-to-park-v2";
+const FINISHED: &str = "cleanup-only-v2";
+const COOKIE: &[u8] = b"native-setup/v2: no pending rollback\n";
+
+struct Owner {
+    _file: fs::File,
+    #[cfg(not(windows))]
+    path: PathBuf,
+}
+
+impl Owner {
+    fn new(root: &Path) -> io::Result<Self> {
+        let path = root.join(GUARD);
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            // Delete-on-close also releases this lock after process termination.
+            opts.share_mode(0).custom_flags(0x04000000);
+        }
+        let file = opts.open(&path).map_err(|e| {
+            io::Error::new(e.kind(), format!("Не удалось занять {}: {e}. Если установщик уже запущен, дождитесь его завершения.", path.display()))
+        })?;
+        Ok(Self {
+            _file: file,
+            #[cfg(not(windows))]
+            path,
+        })
+    }
+}
+#[cfg(not(windows))]
+impl Drop for Owner {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+fn collision(path: &Path) -> io::Error {
+    let details = if !matches!(plain_meta(path), Ok(Some(m)) if m.is_dir()) {
+        "По этому пути находится не обычная папка."
+    } else if path.join("previous").try_exists().unwrap_or(true)
+        || path.join("arp-before.json").try_exists().unwrap_or(true)
+    {
+        "В папке могут находиться резервные данные незавершённого обновления."
+    } else {
+        "Папка не подтверждена как безопасный остаток: её может использовать прежний установщик."
+    };
+    io::Error::other(format!(
+        "{details} Путь: {}. Файлы не изменены. Не удаляйте папку вручную.",
+        path.display()
+    ))
+}
+
+fn park_if_safe(root: &Path, path: &Path) -> io::Result<()> {
+    if !matches!(plain_meta(path), Ok(Some(m)) if m.is_dir()) {
+        return Err(collision(path));
+    }
+    let marked = |name| -> io::Result<bool> {
+        let marker = path.join(name);
+        Ok(
+            matches!(plain_meta(&marker)?, Some(m) if m.is_file() && m.len() == COOKIE.len() as u64)
+                && fs::read(marker)? == COOKIE,
+        )
+    };
+    if !(marked(FINISHED)?
+        || (marked(SAFE)?
+            && plain_meta(&path.join("previous"))?.is_none()
+            && plain_meta(&path.join("arp-before.json"))?.is_none()))
+    {
+        return Err(collision(path));
+    }
+    // Preserve everything, including any unexpected user files. Never recursively
+    // remove someone else's tree. Only rename into a newly-created empty parent.
+    let saved = root.join(PARK);
+    match fs::create_dir(&saved) {
+        Ok(()) => (),
+        Err(e)
+            if e.kind() == io::ErrorKind::AlreadyExists
+                && matches!(plain_meta(&saved), Ok(Some(m)) if m.is_dir()) => {}
+        Err(e) => return Err(e),
+    }
+    for i in 0..1024 {
+        let dir = saved.join(format!("{}-{i}", std::process::id()));
+        match fs::create_dir(&dir) {
+            Ok(()) => {
+                return fs::rename(path, dir.join("work")).inspect_err(|_| {
+                    let _ = fs::remove_dir(&dir);
+                });
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(err(
+        "Не удалось выделить папку для сохранения прошлой попытки",
+    ))
+}
+
 pub(crate) struct Workspace {
+    _owner: Owner,
+    can_mark_cleanup: bool,
     pub(crate) path: PathBuf,
     retain: bool,
 }
@@ -45,11 +151,35 @@ impl Workspace {
         }
         let path = root.join(STAGE);
         // Never empty or reuse another attempt's files.
-        fs::create_dir(&path)?;
-        Ok(Self {
+        let owner = Owner::new(root)?;
+        match fs::create_dir(&path) {
+            Ok(()) => (),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                park_if_safe(root, &path)?;
+                fs::create_dir(&path)?;
+            }
+            Err(e) => return Err(e),
+        }
+        let work = Self {
+            _owner: owner,
+            can_mark_cleanup: true,
             path,
             retain: false,
-        })
+        };
+        // Before the swap there is nothing to undo. A killed extractor can retry.
+        work.mark(SAFE)?;
+        Ok(work)
+    }
+
+    fn mark(&self, name: &str) -> io::Result<()> {
+        use io::Write as _;
+        let mut f = fs::File::create_new(self.path.join(name))?;
+        f.write_all(COOKIE)?;
+        f.sync_all()
+    }
+
+    pub(crate) fn finished(&mut self) {
+        self.can_mark_cleanup = true;
     }
 
     pub(crate) fn keep_for_recovery(&mut self) {
@@ -59,8 +189,12 @@ impl Workspace {
 
 impl Drop for Workspace {
     fn drop(&mut self) {
-        if !self.retain {
-            let _ = fs::remove_dir_all(&self.path);
+        if !self.retain && !std::thread::panicking() && fs::remove_dir_all(&self.path).is_err() {
+            // The attempt returned normally with no retained rollback data. Cleanup
+            // may have removed the marker before hitting a still-open file.
+            if self.can_mark_cleanup {
+                let _ = self.mark(FINISHED);
+            }
         }
     }
 }
@@ -89,7 +223,7 @@ impl Changes<'_> {
                 return Err(err("invalid payload name"));
             };
             if i == 0
-                && [STAGE, ".native-setup"]
+                && [STAGE, GUARD, PARK, ".native-setup"]
                     .iter()
                     .any(|s| c.eq_ignore_ascii_case(s))
             {
@@ -214,6 +348,10 @@ pub(crate) fn apply_then(
         backup: ws.path.join("previous"),
         undo: vec![],
     };
+    // From here until normal completion the tree may hold the *only* copy of
+    // old payload/registration data. Never adopt it after a crash mid-swap.
+    ws.can_mark_cleanup = false;
+    fs::remove_file(ws.path.join(SAFE))?;
     fs::create_dir(&tx.backup)?;
     let result = (|| {
         for p in stale {
@@ -249,7 +387,10 @@ pub(crate) fn apply_then(
     })();
     match result {
         Err(original) => match tx.rollback() {
-            Ok(()) => Err(original),
+            Ok(()) => {
+                ws.finished();
+                Err(original)
+            }
             Err(recovery) => {
                 ws.keep_for_recovery();
                 Err(err(&format!(
@@ -372,6 +513,114 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_owner_released_on_process_termination() {
+        const CHILD: &str = "NATIVE_SDK_TEST_STAGE_OWNER";
+        if let Some(dir) = std::env::var_os(CHILD) {
+            let root = Path::new(&dir);
+            let _ws = Workspace::new(root).unwrap();
+            fs::write(root.join("ready"), b"ready").unwrap();
+            // The test parent kills this process. Do not execute Drop.
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "payload_tx::tests::windows_owner_released_on_process_termination",
+            ])
+            .env(CHILD, root)
+            .spawn()
+            .unwrap();
+        let start = std::time::Instant::now();
+        while !root.join("ready").exists() && start.elapsed().as_secs() < 15 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let held = root.join("ready").is_file() && Workspace::new(root).is_err();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(
+            held,
+            "the running installer must exclusively own its workspace"
+        );
+        assert!(
+            !root.join(GUARD).exists(),
+            "Windows must release the guard on exit"
+        );
+        let work = Workspace::new(root).unwrap();
+        assert!(root.join(PARK).is_dir());
+        drop(work);
+        assert!(!root.join(GUARD).exists());
+    }
+
+    #[test]
+    fn retry_parks_safe_orphans_without_reusing_or_erasing_them() {
+        for marker in [SAFE, FINISHED] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            let old = root.join(STAGE);
+            set(&old, marker, COOKIE);
+            set(&old, "incoming/file", b"interrupted");
+            if marker == FINISHED {
+                set(&old, "previous/file", b"old generation");
+            }
+            let work = Workspace::new(root).unwrap();
+            assert!(!work.path.join("incoming/file").exists());
+            let saved = fs::read_dir(root.join(PARK))
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path()
+                .join("work");
+            assert_eq!(
+                fs::read(saved.join("incoming/file")).unwrap(),
+                b"interrupted"
+            );
+            if marker == FINISHED {
+                assert_eq!(
+                    fs::read(saved.join("previous/file")).unwrap(),
+                    b"old generation"
+                );
+            }
+            drop(work);
+            assert!(!root.join(STAGE).exists());
+        }
+    }
+
+    #[test]
+    fn legacy_and_uncertain_recovery_are_preserved_with_actionable_errors() {
+        for (marker, recovery) in [(false, false), (false, true), (true, true)] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            let old = root.join(STAGE);
+            fs::create_dir(&old).unwrap();
+            if marker {
+                set(&old, SAFE, COOKIE);
+            }
+            if recovery {
+                set(&old, "previous/original", b"must survive");
+            }
+            let failure = Workspace::new(root).err().unwrap().to_string();
+            assert!(failure.contains(old.to_str().unwrap()));
+            assert!(failure.contains(if recovery {
+                "резервные"
+            } else {
+                "установщик"
+            }));
+            if recovery {
+                assert_eq!(
+                    fs::read(old.join("previous/original")).unwrap(),
+                    b"must survive"
+                );
+            }
+            assert!(!root.join(PARK).exists());
+        }
+    }
+
     #[test]
     fn untracked_child_blocks_file_transition_without_data_loss() {
         let tmp = tempfile::tempdir().unwrap();
@@ -392,6 +641,7 @@ mod tests {
             )
             .is_err()
         );
+        drop(ws);
         assert_eq!(before, tree(root));
     }
 

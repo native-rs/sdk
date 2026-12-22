@@ -345,11 +345,7 @@ impl RenderOnce for Frame {
             .flex_col()
             .bg(frame_fill)
             .text_color(gpui_rgb(c.ink))
-            .font_family(if flat && !cfg!(windows) {
-                "Inter"
-            } else {
-                t.typography.family
-            })
+            .font_family(t.typography.family)
             .text_size(dip(t.typography.body_size))
             .on_key_down(move |event: &KeyDownEvent, window, cx| {
                 let key = &event.keystroke;
