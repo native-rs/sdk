@@ -402,7 +402,7 @@ impl Import {
             .iter()
             .map(|f| read_fingerprint(&dir, f, true))
             .collect::<io::Result<Vec<_>>>()?;
-        if known.id == "native.hub" && manifest.version == "0.6.14" {
+        if known.id == "native.hub" && matches!(manifest.version.as_str(), "0.6.14" | "0.6.15") {
             let index = known
                 .files
                 .iter()
@@ -477,10 +477,10 @@ impl Import {
 }
 
 #[test]
-fn hub_0614_migration_is_limited_to_four_original_nsis_installations() {
+fn hub_0615_migration_is_limited_to_four_original_nsis_installations() {
     let targets: Vec<_> = KNOWN
         .iter()
-        .filter(|row| row.to.contains(&"0.6.14"))
+        .filter(|row| row.to.contains(&"0.6.15"))
         .collect();
     assert_eq!(targets.len(), 4);
     let from: Vec<_> = targets.iter().map(|row| row.from).collect();
@@ -492,10 +492,12 @@ fn hub_0614_migration_is_limited_to_four_original_nsis_installations() {
         assert_eq!(row.exe, "Hub.exe");
         assert_eq!(
             row.to,
-            ["0.6.9", "0.6.10", "0.6.11", "0.6.12", "0.6.13", "0.6.14"]
+            [
+                "0.6.9", "0.6.10", "0.6.11", "0.6.12", "0.6.13", "0.6.14", "0.6.15"
+            ]
         );
         assert!(row.files.iter().any(|f| f.0 == "Hub.exe"));
         assert!(row.files.iter().any(|f| f.0 == "Uninstall.exe"));
     }
-    assert!(KNOWN.iter().all(|row| !row.to.contains(&"0.6.15")));
+    assert!(KNOWN.iter().all(|row| !row.to.contains(&"0.6.16")));
 }
