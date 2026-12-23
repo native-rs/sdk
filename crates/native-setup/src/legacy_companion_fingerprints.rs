@@ -72,7 +72,7 @@ const KNOWN: [Known; 8] = [
         arp: "native.Run.Preview_is1",
         display: "Run Preview",
         from: "0.2.0",
-        to: &["0.2.2", "0.2.3"],
+        to: &["0.2.2", "0.2.3", "0.2.4"],
         register: &["--native-register"],
         unregister: &["--native-unregister"],
         files: &[
@@ -169,4 +169,21 @@ fn companion_013_accepts_only_the_three_pinned_original_packages() {
         assert!(row.files.iter().any(|file| file.0 == "Uninstall.exe"));
         assert!(row.files.iter().any(|file| file.0 == "native.json"));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn run_024_migration_accepts_only_the_verified_020_nsis_package() {
+    let rows: Vec<_> = KNOWN.iter().filter(|row| row.id == "native.run").collect();
+    assert_eq!(rows.len(), 1);
+    let row = rows[0];
+    assert_eq!(row.from, "0.2.0");
+    assert_eq!(row.to, ["0.2.2", "0.2.3", "0.2.4"]);
+    assert_eq!(row.dir, "native/Run Preview");
+    assert_eq!(row.arp, "native.Run.Preview_is1");
+    assert_eq!(row.exe, "Run.exe");
+    assert_eq!(row.files.len(), 3);
+    assert!(row.files.contains(&GPUI_NOTICE));
+    assert!(row.files.contains(&("Run.exe", 29716992, "ccb48d095900b9cd9972538cdf8fa58101120f886e53e30d70556bbf5b7e058d")));
+    assert!(row.files.contains(&("Uninstall.exe", 137488, "e74b27885305d6e4c1372e855ed50b787b91e32409e31bb05a5337ef00d11802")));
 }
