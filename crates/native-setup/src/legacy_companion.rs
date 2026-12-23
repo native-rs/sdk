@@ -313,9 +313,10 @@ pub fn run(manifest: &Manifest) -> i32 {
 #[test]
 fn historical_run_allows_only_audited_release_targets() {
     let run = KNOWN.iter().find(|row| row.id == "native.run").unwrap();
-    assert_eq!(run.to, ["0.2.2", "0.2.3"]);
+    assert_eq!(run.to, ["0.2.2", "0.2.3", "0.2.4"]);
     for companion in KNOWN.iter().filter(|row| row.id != "native.run") {
         assert!(!companion.to.contains(&"0.2.3"));
+        assert!(!companion.to.contains(&"0.2.4"));
     }
 }
 
