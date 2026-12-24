@@ -27,9 +27,10 @@ jobs:
       actions: read
     outputs:
       manifest_sha: ${{ steps.assemble.outputs.manifest_sha }}
+      stage_artifact: ${{ steps.assemble.outputs.stage_artifact }}
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
     steps:
-      - name: Assemble from immutable, same-run installed evidence and exact draft
+      - name: Assemble from immutable same-run installed and stage evidence
         id: assemble
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,6 +46,7 @@ jobs:
           import pathlib
           import re
           import struct
+          import stat
           import subprocess
           import tempfile
           import tomllib
@@ -236,6 +238,76 @@ jobs:
                   row = once(data["package"], lambda x: x["name"] == package, package)
                   need(row["source"] == f"git+https://github.com/native-rs/{repo}?rev={rev}#{rev}", "evidence dependency not present in source lock")
           
+          def stage_open(raw, case, commit, run, attempt, doc, want):
+              # The producer's privileged job staged these exact bytes. This
+              # reader cannot see drafts and does not request that permission.
+              # Its evidence is independently bound to an immutable Actions ZIP.
+              native = want["asset_name"]
+              receipt_name = "native.binding-stage.v1.json"
+              need(0 < len(raw) <= MAX_ASSET+65536, "stage ZIP size")
+              with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                  entries = z.infolist()
+                  need(len(entries) == 3 and sorted(x.filename for x in entries) ==
+                       sorted([receipt_name,native,native+".sha256"]), "unexpected stage archive shape")
+                  for x in entries:
+                      limit = MAX_ASSET if x.filename == native else 16384 if x.filename == receipt_name else 256
+                      need(not x.is_dir() and not x.flag_bits & 1 and stat.S_IFMT(x.external_attr >> 16) in (0,stat.S_IFREG)
+                           and 0 < x.file_size <= limit,
+                           "bad stage archive entry")
+                  receipt_raw = z.read(receipt_name)
+                  installer = z.read(native)
+                  check = z.read(native+".sha256")
+              stage = decode(receipt_raw)
+              exact_keys(stage, ("schema","repository_id","component","receipt"))
+              need(stage["schema"]=="native.binding-stage.v1" and stage["repository_id"]==case[0]
+                   and stage["component"]==case[1], "wrong stage identity")
+              r=stage["receipt"]
+              exact_keys(r, ("commit","tag","run","attempt","release_id","previous_id","previous_tag","assets"))
+              need(r["commit"]==commit and r["tag"]==doc["tag"] and r["run"]==run and r["attempt"]==attempt
+                   and positive(r["release_id"]) and positive(r["previous_id"]) and r["release_id"]!=r["previous_id"]
+                   and TAG.fullmatch(r["previous_tag"])
+                   and tuple(map(int,r["previous_tag"][1:].split("."))) < tuple(map(int,r["tag"][1:].split("."))),
+                   "foreign or stale release stage")
+              v = r["tag"][1:]
+              installers = [native, f"Clip-Setup-{v}.exe"] if case[1]=="native.clip" else [native,f"Srez-{v}-x64.msi",f"SrezSetup-{v}-x64.exe"]
+              rows=r["assets"]
+              need(type(rows) is list and sorted(x["name"] for x in rows)==sorted(n for f in installers for n in (f,f+".sha256")), "wrong stage asset set")
+              ids=set()
+              for row in rows:
+                  exact_keys(row, ("id","name","size","digest","state"))
+                  need(positive(row["id"]) and row["id"] not in ids and positive(row["size"])
+                       and row["size"] <= (256 if row["name"].endswith(".sha256") else MAX_ASSET)
+                       and re.fullmatch(r"sha256:[0-9a-f]{64}",row["digest"]) and row["state"]=="uploaded", "wrong staged asset metadata")
+                  ids.add(row["id"])
+              asset=once(rows,lambda x:x["name"]==native,"native staged setup")
+              side=once(rows,lambda x:x["name"]==native+".sha256","staged checksum")
+              need(len(installer)==asset["size"]==want["asset_bytes"] and sha(installer)==want["asset_sha256"]
+                   and asset["digest"]=="sha256:"+sha(installer)
+                   and len(check)==side["size"] and side["digest"]=="sha256:"+sha(check)
+                   and check==(want["asset_sha256"]+"  "+native+"\n").encode("ascii"), "staged native setup or checksum differs")
+              return r, asset, installer, sha(receipt_raw)
+          
+          def stage_origin(path, case, commit, run, attempt, jobs, artifacts, branch="main"):
+              stage_job = "prepare-draft" if case[1]=="native.clip" else "publish"
+              j=once(jobs,lambda x:x["name"]==stage_job,"stage job")
+              a=once(artifacts,lambda x:x["name"]==f"native-binding-stage-attempt-{attempt}","stage artifact")
+              wr=a["workflow_run"]
+              need(j["conclusion"]=="success" and j["head_sha"]==commit and j["run_id"]==run
+                   and j["run_attempt"]==attempt and positive(j["id"]) and j["started_at"] and j["completed_at"]
+                   and "ubuntu-latest" in j["labels"] and a["expired"] is False and positive(a["id"])
+                   and positive(a["size_in_bytes"]) and a["size_in_bytes"]<=MAX_ASSET+65536
+                   and wr["id"]==run and wr["head_sha"]==commit and wr["repository_id"]==case[0]
+                   and wr["head_repository_id"]==case[0] and wr["head_branch"]==branch
+                   and j["started_at"]<=a["created_at"]<=j["completed_at"]
+                   and re.fullmatch(r"sha256:[0-9a-f]{64}",a["digest"]), "stage artifact origin mismatch")
+              raw=gh(f"{path}/actions/artifacts/{a['id']}/zip",archive=True)
+              need(len(raw)==a["size_in_bytes"] and "sha256:"+sha(raw)==a["digest"], "immutable stage ZIP differs")
+              return j,a,raw
+          
+          def latest_matches(latest, r):
+              return (latest["id"]==r["previous_id"] and latest["tag_name"]==r["previous_tag"]
+                      and latest["draft"] is False and latest["prerelease"] is False)
+          
           def main():
               repo, case, commit, run_id, attempt = identity(os.environ)
               path = f"repos/{repo}"
@@ -267,41 +339,28 @@ jobs:
               lock = gh(f"{path}/contents/{case[11]}?ref={commit}")
               need(lock["encoding"] == "base64" and lock["size"] <= 2*1024*1024,"lock metadata")
               verify_lock(base64.b64decode(lock["content"]),doc)
-              # Caller stages a draft with exact assets and an existing protected tag,
-              # before requesting signature generation. No existing public release is changed.
-              release = once(paginate(f"{path}/releases"),lambda x:x["tag_name"] == doc["tag"],"release draft")
-              need(release["draft"] is True and release["prerelease"] is False and release["target_commitish"] == commit
-                   and positive(release["id"]) and ref_matches(gh(f"{path}/git/ref/tags/{doc['tag']}"),"tags/"+doc["tag"],commit), "release not exact draft")
-              for n in ("native.binding-release.v1.json","native.binding-release.v1.sigstore.json"):
-                  need(all(x["name"] != n for x in release["assets"]), "authority asset already present")
-              asset = once(release["assets"],lambda x:x["name"] == p["asset_name"],"native setup")
-              side = once(release["assets"],lambda x:x["name"] == p["asset_name"]+".sha256","setup checksum")
-              need(asset["state"] == "uploaded" and asset["size"] == p["asset_bytes"]
-                   and asset["digest"] == "sha256:"+p["asset_sha256"] and positive(asset["id"])
-                   and side["state"] == "uploaded" and positive(side["id"]) and 0 < side["size"] <= 256, "draft metadata mismatch")
-              installer = gh(f"{path}/releases/assets/{asset['id']}",binary=True)
-              check = gh(f"{path}/releases/assets/{side['id']}",binary=True)
-              need(len(installer) == asset["size"] and sha(installer) == p["asset_sha256"]
-                   and len(check) == side["size"] and side["digest"] == "sha256:"+sha(check)
-                   and check.decode("ascii").strip() == p["asset_sha256"]+"  "+p["asset_name"], "draft bytes/checksum mismatch")
+              stage_job,stage_artifact,stage_raw=stage_origin(path,case,commit,run_id,attempt,jobs,artifacts)
+              r,asset,installer,receipt_sha=stage_open(stage_raw,case,commit,run_id,attempt,doc,p)
+              need(latest_matches(gh(f"{path}/releases/latest"),r)
+                   and ref_matches(gh(f"{path}/git/ref/heads/main"),"heads/main",commit)
+                   and ref_matches(gh(f"{path}/git/ref/tags/{doc['tag']}"),"tags/"+doc["tag"],commit),
+                   "stage refs or previous stable release changed")
               extract_payload(installer,case,p,doc["tag"])
-              # Close TOCTOU before assembling. Finalizer and consumer must independently
-              # compare the stable release metadata again after publication.
-              current = gh(f"{path}/releases/{release['id']}")
-              stable_fields = ("id","tag_name","target_commitish","draft","prerelease")
-              stable_asset_fields = ("id","name","size","digest","state")
-              need(ref_matches(gh(f"{path}/git/ref/heads/main"),"heads/main",commit) and ref_matches(gh(f"{path}/git/ref/tags/{doc['tag']}"),"tags/"+doc["tag"],commit)
-                   and all(current[k] == release[k] for k in stable_fields)
-                   and sorted(tuple(a[k] for k in stable_asset_fields) for a in current["assets"])
-                       == sorted(tuple(a[k] for k in stable_asset_fields) for a in release["assets"]), "draft changed during validation")
+              need(latest_matches(gh(f"{path}/releases/latest"),r)
+                   and ref_matches(gh(f"{path}/git/ref/heads/main"),"heads/main",commit)
+                   and ref_matches(gh(f"{path}/git/ref/tags/{doc['tag']}"),"tags/"+doc["tag"],commit),
+                   "stage refs or previous stable release changed during package verification")
+              # Draft is private to the stage/finalizer's write-scoped token.
+              # The finalizer independently revalidates the actual draft.
               need(positive(job["id"]),"job ID invalid")
               proof = dict(component=case[1],protocol=case[5],repo=repo,repo_id=case[0],
-                           release_id=release["id"],tag=doc["tag"],commit=commit,prerelease=False,
+                           release_id=r["release_id"],tag=doc["tag"],commit=commit,prerelease=False,
                            family="native-setup",arp=case[4],publisher="native.",asset=asset["name"],
                            asset_id=asset["id"],asset_bytes=asset["size"],asset_sha256=p["asset_sha256"],
                            exe=case[3],exe_bytes=p["installed_exe_bytes"],exe_sha256=p["installed_exe_sha256"],
                            attestation_run=run_id,attestation_attempt=attempt,attestation_job=job["id"],attestation_artifact=a["id"],
-                           attestation_sha256=a["digest"][7:])
+                           attestation_sha256=a["digest"][7:],stage_job=stage_job["id"],stage_artifact=stage_artifact["id"],
+                           stage_sha256=stage_artifact["digest"][7:],stage_receipt_sha256=receipt_sha)
               manifest = dict(schema="native.binding-release.v1",sdk_rev=doc["sdk_rev"],bridge_rev=doc["bridge_rev"],proof=proof)
               out = pathlib.Path(os.environ["RUNNER_TEMP"])/"native-binding"
               out.mkdir()
@@ -309,6 +368,7 @@ jobs:
               (out/"native.binding-release.v1.json").write_bytes(contents)
               with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as f:
                   f.write("manifest_sha="+sha(contents)+"\n")
+                  f.write("stage_artifact="+str(stage_artifact["id"])+"\n")
               print("Validated same-run Windows evidence and exact unexecuted native setup; generated manifest for signature.")
           
           if __name__ == "__main__":
@@ -360,10 +420,15 @@ jobs:
           $dest=Join-Path $env:RUNNER_TEMP 'native-binding-pinned-qa'
           if(Test-Path $dest){throw 'Expected isolated fixture checkout'}
           Copy-Item -LiteralPath 'pinned-qa' -Destination $dest -Recurse -Force
-      - name: Fetch exact draft setup with read-only credentials before executing anything
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          artifact-ids: ${{ needs.assemble.outputs.stage_artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/native-binding-stage
+      - name: Verify the exact staged package before independent execution
         env:
-          GH_TOKEN: ${{ github.token }}
           SHA: ${{ needs.assemble.outputs.manifest_sha }}
+          STAGE_ARTIFACT: ${{ needs.assemble.outputs.stage_artifact }}
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
@@ -373,12 +438,20 @@ jobs:
           $p=$doc.proof
           if($p.repo -cne $env:GITHUB_REPOSITORY -or $p.repo_id -ne [long]$env:GITHUB_REPOSITORY_ID -or
              $p.commit -cne $env:GITHUB_SHA -or $p.asset_id -le 0 -or $p.asset_sha256 -cnotmatch '^[0-9a-f]{64}$' -or
+             $p.stage_artifact -ne [long]$env:STAGE_ARTIFACT -or $p.stage_receipt_sha256 -cnotmatch '^[0-9a-f]{64}$' -or
              $p.asset -cnotmatch '^(Clip|Srez)-Preview-Setup-[0-9]+\.[0-9]+\.[0-9]+-x64\.exe$'){throw 'Manifest does not bind this run'}
+          $dir=Join-Path $env:RUNNER_TEMP 'native-binding-stage'
+          $entries=@(Get-ChildItem -LiteralPath $dir -Force)
+          if($entries.Count -ne 3 -or @($entries|Where-Object {$_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)}).Count -ne 0){throw 'Unexpected staged package entries'}
+          $receipt=Join-Path $dir 'native.binding-stage.v1.json'
+          $source=Join-Path $dir $p.asset
+          $side=Join-Path $dir ($p.asset+'.sha256')
+          if((Get-FileHash $receipt -Algorithm SHA256).Hash -ine $p.stage_receipt_sha256 -or
+             (Get-Item $source).Length -ne $p.asset_bytes -or
+             (Get-FileHash $source -Algorithm SHA256).Hash -ine $p.asset_sha256 -or
+             (Get-Content $side -Raw).Trim() -cne ($p.asset_sha256+'  '+$p.asset)){throw 'Exact stage package differs'}
           $out=Join-Path $env:RUNNER_TEMP 'native-binding-qa/package.exe'
-          $args=@('api','-H','"Accept: application/octet-stream"', "repos/$($p.repo)/releases/assets/$($p.asset_id)")
-          $proc=Start-Process gh -ArgumentList $args -RedirectStandardOutput $out -PassThru -Wait -NoNewWindow
-          if($proc.ExitCode -or (Get-Item $out).Length -ne $p.asset_bytes -or
-             (Get-FileHash $out -Algorithm SHA256).Hash -ine $p.asset_sha256){throw 'Exact setup download failed'}
+          Copy-Item -LiteralPath $source -Destination $out
       - name: Build the reviewed Bridge probe BEFORE starting the untrusted installer
         shell: pwsh
         working-directory: ${{ runner.temp }}/native-binding-pinned-qa
@@ -456,6 +529,8 @@ jobs:
       actions: read
     outputs:
       manifest_sha: ${{ steps.seal.outputs.manifest_sha }}
+      previous_id: ${{ steps.seal.outputs.previous_id }}
+      previous_tag: ${{ steps.seal.outputs.previous_tag }}
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
@@ -504,6 +579,74 @@ jobs:
                       and record["object"].get("type") == "commit"
                       and record["object"].get("sha") == commit)
           
+          def verify_independent(base,rid,run,attempt,p,doc,scenario,filename,aid,proof_sha,branch="main"):
+              require(aid>0 and re.fullmatch(r"[0-9a-f]{64}",proof_sha),"bad immutable proof reference")
+              artifact=get(f"{base}/actions/artifacts/{aid}")
+              jobs=[j for page in get(f"{base}/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100",pages=True) for j in page["jobs"]]
+              jobs=[j for j in jobs if j["name"]=="independently-installed" or j["name"].endswith(" / independently-installed")]
+              require(len(jobs)==1,"ambiguous independent Windows job")
+              j=jobs[0]
+              w=artifact["workflow_run"]
+              require(j["conclusion"]=="success" and j["run_id"]==run and j["run_attempt"]==attempt
+                      and j["head_sha"]==p["commit"] and j["id"]>0 and "windows-2025" in j["labels"]
+                      and artifact["id"]==aid and artifact["name"]==f"native-binding-independent-installed-proof-attempt-{attempt}"
+                      and artifact["expired"] is False and 0<artifact["size_in_bytes"]<=65536
+                      and w["id"]==run and w["head_sha"]==p["commit"] and w["repository_id"]==rid
+                      and w["head_repository_id"]==rid and w["head_branch"]==branch
+                      and j["started_at"]<=artifact["created_at"]<=j["completed_at"],"independent proof origin mismatch")
+              zbytes=get(f"{base}/actions/artifacts/{aid}/zip",archive=True)
+              require(len(zbytes)==artifact["size_in_bytes"] and artifact["digest"]=="sha256:"+sha(zbytes),"proof archive mismatch")
+              with zipfile.ZipFile(io.BytesIO(zbytes)) as z:
+                  require(z.namelist()==[filename] and 0<z.getinfo(filename).file_size<=8192,"unexpected independent evidence folder")
+                  b=z.read(filename)
+              require(sha(b)==proof_sha,"proof JSON changed")
+              e=parse(b)
+              require(e["schema"]=="native.binding-evidence.v1" and e["repository_id"]==rid
+                      and e["component"]==p["component"] and e["tag"]==p["tag"]
+                      and e["source_commit"]==p["commit"] and e["sdk_rev"]==doc["sdk_rev"]
+                      and e["bridge_rev"]==doc["bridge_rev"] and e["scenario"]==scenario
+                      and e["platform"]=="windows-x64" and len(e["packages"])==1,"independent evidence mismatch")
+              require(e["packages"][0]==dict(family="native-setup",asset_name=p["asset"],asset_bytes=p["asset_bytes"],
+                      asset_sha256=p["asset_sha256"],installed_exe=p["exe"],installed_exe_bytes=p["exe_bytes"],
+                      installed_exe_sha256=p["exe_sha256"],arp_identity=p["arp"],windows_run_id=run),"independent PE mismatch")
+              return j,zbytes
+          def verify_stage_again(base,rid,run,attempt,p,tag_commit,branch="main"):
+              # Re-read original Stage evidence from the same run and attempt.
+              # The finalizer, not this read-only job, rechecks actual draft bytes.
+              stage_job_name="prepare-draft" if p["component"]=="native.clip" else "publish"
+              sj=[x for page in get(f"{base}/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100",pages=True) for x in page["jobs"] if x["name"]==stage_job_name]
+              require(len(sj)==1 and sj[0]["id"]==p["stage_job"] and sj[0]["conclusion"]=="success"
+                      and sj[0]["run_id"]==run and sj[0]["run_attempt"]==attempt and sj[0]["head_sha"]==p["commit"]
+                      and "ubuntu-latest" in sj[0]["labels"],"stage producer changed")
+              stage=get(f"{base}/actions/artifacts/{p['stage_artifact']}")
+              sw=stage["workflow_run"]
+              require(stage["id"]==p["stage_artifact"] and stage["expired"] is False
+                      and stage["name"]==f"native-binding-stage-attempt-{attempt}"
+                      and stage["digest"]=="sha256:"+p["stage_sha256"]
+                      and 0<stage["size_in_bytes"]<=96*1024*1024+65536
+                      and sw["id"]==run and sw["repository_id"]==rid and sw["head_repository_id"]==rid
+                      and sw["head_sha"]==p["commit"] and sw["head_branch"]==branch
+                      and sj[0]["started_at"]<=stage["created_at"]<=sj[0]["completed_at"],"stage archive changed")
+              sb=get(f"{base}/actions/artifacts/{p['stage_artifact']}/zip",archive=True)
+              require(len(sb)==stage["size_in_bytes"] and sha(sb)==p["stage_sha256"],"stage bytes changed")
+              with zipfile.ZipFile(io.BytesIO(sb)) as z:
+                  fname="native.binding-stage.v1.json"
+                  require(sorted(z.namelist())==sorted([fname,p["asset"],p["asset"]+".sha256"])
+                          and 0<z.getinfo(fname).file_size<=16384,"stage entries changed")
+                  sr=z.read(fname)
+              require(sha(sr)==p["stage_receipt_sha256"],"stage receipt changed")
+              envelope=parse(sr); receipt=envelope["receipt"]
+              latest=get(f"{base}/releases/latest")
+              require(envelope["schema"]=="native.binding-stage.v1" and envelope["component"]==p["component"]
+                      and envelope["repository_id"]==rid and receipt["release_id"]==p["release_id"]
+                      and receipt["tag"]==p["tag"] and receipt["commit"]==p["commit"]
+                      and receipt["run"]==run and receipt["attempt"]==attempt
+                      and latest["id"]==receipt["previous_id"] and latest["tag_name"]==receipt["previous_tag"]
+                      and latest["draft"] is False and latest["prerelease"] is False
+                      and ref_matches(get(f"{base}/git/ref/heads/{branch}"),"heads/"+branch,p["commit"])
+                      and ref_matches(get(f"{base}/git/ref/tags/{p['tag']}"),"tags/"+p["tag"],tag_commit),"stage refs or previous stable release changed")
+              return receipt
+          
           root=pathlib.Path(env["RUNNER_TEMP"])
           raw=(root/"native-binding-assembled/native.binding-release.v1.json").read_bytes()
           require(0<len(raw)<=16384 and sha(raw)==env["MANIFEST_SHA"],"manifest changed")
@@ -519,53 +662,16 @@ jobs:
                   and p["attestation_attempt"]==attempt>0,"source/attempt mismatch")
           base="repos/"+repo
           aid=int(env["PROOF_ARTIFACT"])
-          require(aid>0 and re.fullmatch(r"[0-9a-f]{64}",env["PROOF_SHA"]),"bad immutable proof reference")
-          artifact=get(f"{base}/actions/artifacts/{aid}")
-          jobs=[j for page in get(f"{base}/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100",pages=True) for j in page["jobs"]]
-          jobs=[j for j in jobs if j["name"]=="independently-installed" or j["name"].endswith(" / independently-installed")]
-          require(len(jobs)==1,"ambiguous independent Windows job")
-          j=jobs[0]
-          w=artifact["workflow_run"]
-          require(j["conclusion"]=="success" and j["run_id"]==run and j["run_attempt"]==attempt
-                  and j["head_sha"]==p["commit"] and j["id"]>0 and "windows-2025" in j["labels"]
-                  and artifact["id"]==aid and artifact["name"]==f"native-binding-independent-installed-proof-attempt-{attempt}"
-                  and artifact["expired"] is False and 0<artifact["size_in_bytes"]<=65536
-                  and w["id"]==run and w["head_sha"]==p["commit"] and w["repository_id"]==rid
-                  and w["head_repository_id"]==rid and w["head_branch"]=="main"
-                  and j["started_at"]<=artifact["created_at"]<=j["completed_at"],"independent proof origin mismatch")
-          zbytes=get(f"{base}/actions/artifacts/{aid}/zip",archive=True)
-          require(len(zbytes)==artifact["size_in_bytes"] and artifact["digest"]=="sha256:"+sha(zbytes),"proof archive mismatch")
-          with zipfile.ZipFile(io.BytesIO(zbytes)) as z:
-              require(z.namelist()==[filename] and 0<z.getinfo(filename).file_size<=8192,"unexpected independent evidence folder")
-              b=z.read(filename)
-          require(sha(b)==env["PROOF_SHA"],"proof JSON changed")
-          e=parse(b)
-          require(e["schema"]=="native.binding-evidence.v1" and e["repository_id"]==rid
-                  and e["component"]==p["component"] and e["tag"]==p["tag"]
-                  and e["source_commit"]==p["commit"] and e["sdk_rev"]==doc["sdk_rev"]
-                  and e["bridge_rev"]==doc["bridge_rev"] and e["scenario"]==scenario
-                  and e["platform"]=="windows-x64" and len(e["packages"])==1,"independent evidence mismatch")
-          require(e["packages"][0]==dict(family="native-setup",asset_name=p["asset"],asset_bytes=p["asset_bytes"],
-                  asset_sha256=p["asset_sha256"],installed_exe=p["exe"],installed_exe_bytes=p["exe_bytes"],
-                  installed_exe_sha256=p["exe_sha256"],arp_identity=p["arp"],windows_run_id=run),"independent PE mismatch")
-          # The independent fixture may take a long time. Refuse stale main,
-          # moved tag, replacement setup or concurrent authority/promotion.
-          release=get(f"{base}/releases/{p['release_id']}")
-          assets=[x for x in release["assets"] if x["name"]==p["asset"]]
-          require(release["id"]==p["release_id"] and release["draft"] is True
-                  and release["prerelease"] is False and release["tag_name"]==p["tag"]
-                  and release["target_commitish"]==p["commit"] and len(assets)==1
-                  and assets[0]["id"]==p["asset_id"] and assets[0]["state"]=="uploaded"
-                  and assets[0]["size"]==p["asset_bytes"] and assets[0]["digest"]=="sha256:"+p["asset_sha256"]
-                  and not any(x["name"] in ("native.binding-release.v1.json","native.binding-release.v1.sigstore.json") for x in release["assets"])
-                  and ref_matches(get(f"{base}/git/ref/heads/main"),"heads/main",p["commit"])
-                  and ref_matches(get(f"{base}/git/ref/tags/{p['tag']}"),"tags/"+p["tag"],p["commit"]),"staged draft or source changed before sealing")
+          j,zbytes=verify_independent(base,rid,run,attempt,p,doc,scenario,filename,aid,env["PROOF_SHA"])
+          receipt=verify_stage_again(base,rid,run,attempt,p,p["commit"])
           p.update(attestation_job=j["id"],attestation_artifact=aid,attestation_sha256=sha(zbytes))
           out=root/"native-binding-sealed"; out.mkdir()
           data=(json.dumps(doc,sort_keys=True,separators=(",",":"))+"\n").encode()
           (out/"native.binding-release.v1.json").write_bytes(data)
           with open(env["GITHUB_OUTPUT"],"a") as f:
               f.write("manifest_sha="+sha(data)+"\n")
+              f.write("previous_id="+str(receipt["previous_id"])+"\n")
+              f.write("previous_tag="+receipt["previous_tag"]+"\n")
           PY
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         id: upload
@@ -597,10 +703,12 @@ jobs:
           artifact-ids: ${{ needs.seal.outputs.artifact_id }}
           merge-multiple: true
           path: ${{ runner.temp }}/native-binding-signed
-      - name: Match only sealed manifest and ensure the exact draft is still untouched
+      - name: Match sealed manifest and verify stage metadata and refs
         shell: bash
         env:
           SHA: ${{ needs.seal.outputs.manifest_sha }}
+          PREVIOUS_ID: ${{ needs.seal.outputs.previous_id }}
+          PREVIOUS_TAG: ${{ needs.seal.outputs.previous_tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -612,8 +720,8 @@ jobs:
           test "$(wc -c < "$f")" -le 16384
           printf '%s  %s\n' "$SHA" "$f" | sha256sum -c -
           # This script comes only from the immutable reusable workflow.
-          # It runs again *after* signature, while publication is still a draft.
-          cat > "$RUNNER_TEMP/native-binding-draft-check.py" <<'PY'
+          # It runs again *after* signature, while the caller has not yet been authorized to publish.
+          cat > "$RUNNER_TEMP/native-binding-stage-check.py" <<'PY'
           import json,os,pathlib,re,subprocess
           def require(ok,message):
               if not ok:
@@ -646,18 +754,21 @@ jobs:
                   and p["attestation_attempt"]==int(e["GITHUB_RUN_ATTEMPT"])>0
                   and re.fullmatch(r"v(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})",p["tag"]),"manifest not this exact invocation")
           base="repos/"+repo
-          release=get(f"{base}/releases/{int(p['release_id'])}")
-          assets=[x for x in release["assets"] if x["name"]==p["asset"]]
-          require(release["id"]==p["release_id"] and release["draft"] is True and release["prerelease"] is False
-                  and release["tag_name"]==p["tag"] and release["target_commitish"]==p["commit"]
-                  and len(assets)==1 and assets[0]["id"]==p["asset_id"]
-                  and assets[0]["state"]=="uploaded" and assets[0]["size"]==p["asset_bytes"]
-                  and assets[0]["digest"]=="sha256:"+p["asset_sha256"]
-                  and not any(x["name"] in ("native.binding-release.v1.json","native.binding-release.v1.sigstore.json") for x in release["assets"])
+          latest=get(f"{base}/releases/latest")
+          stage=get(f"{base}/actions/artifacts/{int(p['stage_artifact'])}")
+          sw=stage["workflow_run"]
+          require(stage["id"]==p["stage_artifact"] and stage["expired"] is False
+                  and stage["name"]==f"native-binding-stage-attempt-{p['attestation_attempt']}"
+                  and stage["digest"]=="sha256:"+p["stage_sha256"]
+                  and sw["id"]==p["attestation_run"] and sw["repository_id"]==case[1]
+                  and sw["head_repository_id"]==case[1] and sw["head_sha"]==p["commit"] and sw["head_branch"]=="main"
+                  and re.fullmatch(r"[0-9a-f]{64}",p["stage_receipt_sha256"])
+                  and latest["id"]==int(e["PREVIOUS_ID"]) and latest["tag_name"]==e["PREVIOUS_TAG"]
+                  and latest["draft"] is False and latest["prerelease"] is False
                   and ref_matches(get(f"{base}/git/ref/heads/main"),"heads/main",p["commit"])
-                  and ref_matches(get(f"{base}/git/ref/tags/{p['tag']}"),"tags/"+p["tag"],p["commit"]),"staged draft or main/tag changed")
+                  and ref_matches(get(f"{base}/git/ref/tags/{p['tag']}"),"tags/"+p["tag"],p["commit"]),"stage refs or previous stable release changed")
           PY
-          python3 "$RUNNER_TEMP/native-binding-draft-check.py"
+          python3 "$RUNNER_TEMP/native-binding-stage-check.py"
       - name: Attest the one validated manifest via GitHub OIDC
         id: signature
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
@@ -670,6 +781,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BUNDLE: ${{ steps.signature.outputs.bundle-path }}
           SHA: ${{ needs.seal.outputs.manifest_sha }}
+          PREVIOUS_ID: ${{ needs.seal.outputs.previous_id }}
+          PREVIOUS_TAG: ${{ needs.seal.outputs.previous_tag }}
         shell: bash
         run: |
           set -euo pipefail
@@ -730,7 +843,7 @@ jobs:
           PY
           # The caller independently checks the returned signer SHA against
           # its literal immutable workflow ref, not against signer self-report.
-          python3 "$RUNNER_TEMP/native-binding-draft-check.py"
+          python3 "$RUNNER_TEMP/native-binding-stage-check.py"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         id: upload
         with:
