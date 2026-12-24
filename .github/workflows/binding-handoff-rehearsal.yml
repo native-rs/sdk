@@ -1,0 +1,263 @@
+# TEST ONLY. Non-authorizing old-draft handoff; no release-writing permissions.
+name: Nonauthority binding handoff rehearsal
+on:
+  workflow_call:
+    outputs:
+      artifact_id:
+        value: ${{ jobs.attest.outputs.artifact_id }}
+      artifact_digest:
+        value: ${{ jobs.attest.outputs.artifact_digest }}
+      manifest_sha:
+        value: ${{ jobs.seal.outputs.manifest_sha }}
+      bundle_sha:
+        value: ${{ jobs.attest.outputs.bundle_sha }}
+      signer_sha:
+        value: ${{ jobs.attest.outputs.signer_sha }}
+      attestation_id:
+        value: ${{ jobs.attest.outputs.attestation_id }}
+permissions: {}
+jobs:
+  assemble:
+    if: github.event_name == 'push' && github.repository == 'native-rs/srez' && github.repository_id == '1491166455' && github.repository_owner_id == '367345899' && github.ref == 'refs/heads/ci/binding-handoff-rehearsal' && github.workflow_ref == 'native-rs/srez/.github/workflows/binding-handoff-rehearsal.yml@refs/heads/ci/binding-handoff-rehearsal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      manifest_sha: ${{ steps.assemble.outputs.manifest_sha }}
+      stage_artifact: ${{ steps.assemble.outputs.stage_artifact }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: native-rs/sdk
+          ref: d83d78122fddef81174e0494f184846b553d0771
+          path: reviewed
+          persist-credentials: false
+      - name: Validate actual stage using exact reviewed production helper functions
+        id: assemble
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git -C reviewed rev-parse HEAD:.github/workflows/release-binding-attest.yml)" = 133142d006e2341e3e560b47c6aa3a23f7e1a3f1
+          python3 reviewed/tools/binding-handoff-rehearsal.py assemble
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        id: upload
+        with:
+          name: no-authority-handoff-fixture-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fixture/native.binding-handoff-canary.fixture.v1.json
+          retention-days: 7
+          if-no-files-found: error
+  independently-installed:
+    needs: assemble
+    runs-on: windows-2025
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      proof_sha: ${{ steps.seal.outputs.proof_sha }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: native-rs/sdk
+          ref: d83d78122fddef81174e0494f184846b553d0771
+          path: reviewed
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: native-rs/srez
+          ref: 50abdd398f0761d18a96ef3b45cf6e9aeb74ff73
+          path: pinned-qa
+          persist-credentials: false
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          artifact-ids: ${{ needs.assemble.outputs.artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/fixture
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          artifact-ids: ${{ needs.assemble.outputs.stage_artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/native-binding-stage
+      - name: Isolate exact QA and extract production steps; never publish manifest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if((git -C reviewed rev-parse HEAD:.github/workflows/release-binding-attest.yml).Trim() -cne '133142d006e2341e3e560b47c6aa3a23f7e1a3f1'){throw 'Wrong immutable production source'}
+          $dest=Join-Path $env:RUNNER_TEMP 'native-binding-pinned-qa'
+          Copy-Item -LiteralPath 'pinned-qa' -Destination $dest -Recurse -Force
+          $qa=Join-Path $env:RUNNER_TEMP 'native-binding-qa'
+          $null=New-Item -ItemType Directory $qa
+          $fixture=Join-Path $env:RUNNER_TEMP 'fixture/native.binding-handoff-canary.fixture.v1.json'
+          $data=Get-Content $fixture -Raw|ConvertFrom-Json
+          if($data.schema -cne 'native.binding-handoff-canary.fixture.v1' -or $data.authority -ne $false){throw 'Not a nonauthority fixture'}
+          # Local, unchanged filename only for the existing QA script input.
+          Copy-Item -LiteralPath $fixture -Destination (Join-Path $qa 'native.binding-release.v1.json')
+          python -c "import os; from pathlib import Path; text=Path('reviewed/.github/workflows/release-binding-attest.yml').read_text(); names=[('Verify the exact staged package before independent execution','Build the reviewed Bridge probe BEFORE starting the untrusted installer','rehearsal-package.ps1'),('Build the reviewed Bridge probe BEFORE starting the untrusted installer','Exercise installed package independently on fresh hosted Windows','rehearsal-probe.ps1'),('Exercise installed package independently on fresh hosted Windows','Seal independently installed proof','rehearsal-exercise.ps1')]; root=Path(os.environ['RUNNER_TEMP'])/'native-binding-pinned-qa'; [(root/f).write_text('\\n'.join(line[10:] for line in text.split('      - name: '+a+'\\n',1)[1].split('        run: |\\n',1)[1].split('\\n      - name: '+b,1)[0].split('\\n')),encoding='utf-8') for a,b,f in names]"
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+      - name: Verify actual staged installer using reviewed production code
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/native-binding-pinned-qa
+        env:
+          SHA: ${{ needs.assemble.outputs.manifest_sha }}
+          STAGE_ARTIFACT: ${{ needs.assemble.outputs.stage_artifact }}
+        run: |
+          pwsh -NoLogo -NoProfile -File ./rehearsal-package.ps1
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+      - name: Build exact pinned Bridge probe
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/native-binding-pinned-qa
+        run: |
+          pwsh -NoLogo -NoProfile -File ./rehearsal-probe.ps1
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+      - name: Actual independent installed PE and consent/ACK test with no token
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/native-binding-pinned-qa
+        run: |
+          pwsh -NoLogo -NoProfile -File ./rehearsal-exercise.ps1
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+      - name: Seal independently installed proof
+        id: seal
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/native-binding-pinned-qa
+        run: |
+          $ErrorActionPreference='Stop'
+          $files=@(Get-ChildItem binding-evidence -File)
+          if($files.Count -ne 1 -or $files[0].Length -gt 8192){throw 'Unexpected independent proof'}
+          "proof_sha=$((Get-FileHash $files[0].FullName).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        id: upload
+        with:
+          name: native-binding-independent-installed-proof-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-binding-pinned-qa/binding-evidence/*.json
+          retention-days: 7
+          if-no-files-found: error
+  seal:
+    needs: [assemble, independently-installed]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      manifest_sha: ${{ steps.seal.outputs.manifest_sha }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: native-rs/sdk
+          ref: d83d78122fddef81174e0494f184846b553d0771
+          path: reviewed
+          persist-credentials: false
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          artifact-ids: ${{ needs.assemble.outputs.artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/fixture
+      - name: Reverify actual original stage and independently installed ZIP using reviewed seal helpers
+        id: seal
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANIFEST_SHA: ${{ needs.assemble.outputs.manifest_sha }}
+          PROOF_SHA: ${{ needs.independently-installed.outputs.proof_sha }}
+          PROOF_ARTIFACT: ${{ needs.independently-installed.outputs.artifact_id }}
+        run: |
+          test "$(git -C reviewed rev-parse HEAD:.github/workflows/release-binding-attest.yml)" = 133142d006e2341e3e560b47c6aa3a23f7e1a3f1
+          python3 reviewed/tools/binding-handoff-rehearsal.py seal
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        id: upload
+        with:
+          name: no-authority-handoff-sealed-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/canary/native.binding-handoff-canary.v1.json
+          retention-days: 7
+          if-no-files-found: error
+  attest:
+    needs: seal
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+      bundle_sha: ${{ steps.verify.outputs.bundle_sha }}
+      signer_sha: ${{ steps.verify.outputs.signer_sha }}
+      attestation_id: ${{ steps.signature.outputs.attestation-id }}
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          artifact-ids: ${{ needs.seal.outputs.artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/canary
+      - name: Refuse any subject other than exact nonauthority rehearsal
+        env:
+          SHA: ${{ needs.seal.outputs.manifest_sha }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/canary"
+          test "$(find . -type f | wc -l)" = 1
+          f=native.binding-handoff-canary.v1.json
+          test -f "$f" && test ! -L "$f"
+          [[ "$SHA" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$SHA" "$f" | sha256sum -c -
+          jq -e --arg sha "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" '.schema=="native.binding-handoff-canary.v1" and .authority==false and .original_draft_commit=="8d729fb57f51d2cf41451f97a627f61881c516bb" and .proof.commit==$sha and .proof.attestation_run==($run|tonumber) and .proof.attestation_attempt==($attempt|tonumber) and .proof.repo_id==1491166455 and .proof.release_id==495741738' "$f"
+          test "$GITHUB_REPOSITORY" = native-rs/srez
+          test "$GITHUB_REF" = refs/heads/ci/binding-handoff-rehearsal
+          test "$GITHUB_EVENT_NAME" = push
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        id: signature
+        with:
+          subject-path: ${{ runner.temp }}/canary/native.binding-handoff-canary.v1.json
+          show-summary: false
+      - name: Verify actual nonauthority certificate and reject production identity
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.signature.outputs.bundle-path }}
+          SHA: ${{ needs.seal.outputs.manifest_sha }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/canary"
+          f=native.binding-handoff-canary.v1.json
+          b=native.binding-handoff-canary.v1.sigstore.json
+          test -f "$BUNDLE" && test ! -L "$BUNDLE" && test "$(wc -c < "$BUNDLE")" -le 262144
+          cp -- "$BUNDLE" "$b"
+          gh attestation verify "$f" --bundle "$b" --repo native-rs/srez --signer-workflow native-rs/sdk/.github/workflows/binding-handoff-rehearsal.yml --source-ref refs/heads/ci/binding-handoff-rehearsal --source-digest "$GITHUB_SHA" --cert-oidc-issuer https://token.actions.githubusercontent.com --deny-self-hosted-runners --format json > "$RUNNER_TEMP/verified-canary.json"
+          if gh attestation verify "$f" --bundle "$b" --repo native-rs/srez --signer-workflow native-rs/sdk/.github/workflows/release-binding-attest.yml --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --cert-oidc-issuer https://token.actions.githubusercontent.com --deny-self-hosted-runners; then echo 'Production identity unexpectedly accepted' >&2; exit 1; fi
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,re
+          env=os.environ
+          p=pathlib.Path("native.binding-handoff-canary.v1.sigstore.json")
+          material=json.loads(p.read_bytes())["verificationMaterial"]
+          assert len(material["tlogEntries"])==1 and material["tlogEntries"][0]["inclusionProof"] and material["tlogEntries"][0]["inclusionPromise"]
+          out=json.loads((pathlib.Path(env["RUNNER_TEMP"])/"verified-canary.json").read_bytes())
+          assert len(out)==1
+          v=out[0]["verificationResult"];c=v["signature"]["certificate"];signer=c["buildSignerDigest"]
+          uri="https://github.com/native-rs/sdk/.github/workflows/binding-handoff-rehearsal.yml@"+signer
+          assert re.fullmatch(r"[0-9a-f]{40}",signer) and c["subjectAlternativeName"]==uri==c["buildSignerURI"]
+          assert c["issuer"]=="https://token.actions.githubusercontent.com" and c["runnerEnvironment"]=="github-hosted"
+          assert c["sourceRepositoryIdentifier"]=="1491166455" and c["sourceRepositoryOwnerIdentifier"]=="367345899"
+          assert c["sourceRepositoryURI"]=="https://github.com/native-rs/srez" and c["sourceRepositoryDigest"]==env["GITHUB_SHA"]
+          assert c["sourceRepositoryRef"]=="refs/heads/ci/binding-handoff-rehearsal" and c["buildConfigDigest"]==env["GITHUB_SHA"]
+          assert c["buildConfigURI"]=="https://github.com/"+env["GITHUB_WORKFLOW_REF"] and c["buildTrigger"]=="push"
+          assert c["sourceRepositoryVisibilityAtSigning"]=="public" and c["runInvocationURI"]==f"https://github.com/native-rs/srez/actions/runs/{env['GITHUB_RUN_ID']}/attempts/{env['GITHUB_RUN_ATTEMPT']}"
+          assert any(t["type"]=="Tlog" and t["uri"] in ("https://rekor.sigstore.dev","https://log2025-1.rekor.sigstore.dev") for t in v["verifiedTimestamps"])
+          st=v["statement"];assert st["_type"]=="https://in-toto.io/Statement/v1" and st["predicateType"]=="https://slsa.dev/provenance/v1"
+          assert st["subject"]==[{"name":"native.binding-handoff-canary.v1.json","digest":{"sha256":env["SHA"]}}]
+          with open(env["GITHUB_OUTPUT"],"a") as o:o.write("signer_sha="+signer+"\n"+"bundle_sha="+hashlib.sha256(p.read_bytes()).hexdigest()+"\n")
+          PY
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        id: upload
+        with:
+          name: no-authority-handoff-signed-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/canary/native.binding-handoff-canary.v1.json
+            ${{ runner.temp }}/canary/native.binding-handoff-canary.v1.sigstore.json
+          retention-days: 7
+          if-no-files-found: error
