@@ -1,0 +1,132 @@
+# Non-authorizing independent installation canary. Never submits attestations,
+# never creates a release, and never creates production authority metadata.
+name: Binding provenance canary (no signer)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/release-binding-attest.yml'
+      - '.github/workflows/binding-provenance-canary.yml'
+      - 'tools/test-binding-release-attest.py'
+permissions:
+  contents: read
+jobs:
+  installed:
+    runs-on: windows-2025
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: native-rs/clip
+            commit: a326821d60a0636df05bcd207c0243fa1360f86e
+            component: native.clip
+            tag: v0.9.10
+            asset: Clip-Preview-Setup-0.9.10-x64.exe
+            asset_sha: 6b5907614214c48703419ef323d35b69eed9b9fa6f063e785ba6ab597524dd73
+            asset_bytes: 6539832
+            exe: Buffer.exe
+            exe_sha: e486cf604e7d2b8d2626fdce37a8046af0e43963aef399d8a086b09b5b4f3d8e
+            exe_bytes: 17699328
+            arp: native.Clip.Preview_is1
+            scenario: clean
+          - repo: native-rs/srez
+            commit: 50abdd398f0761d18a96ef3b45cf6e9aeb74ff73
+            component: native.srez
+            tag: v0.1.27
+            asset: Srez-Preview-Setup-0.1.27-x64.exe
+            asset_sha: 23ea6a6d43a7af2a128aecda111149f4c2a29278e81ed5ce48638156e1e60abe
+            asset_bytes: 16869689
+            exe: Srez.exe
+            exe_sha: b71e979ae0bade2209e001441c93e8f2af6f1ccc78e5c40d52bbab670424c0c0
+            exe_bytes: 2585088
+            arp: native.Srez.Preview_is1
+            scenario: binding-clean
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.commit }}
+          path: pinned-qa
+          persist-credentials: false
+      - name: Fetch exact public setup and create non-authorizing fixture metadata
+        shell: pwsh
+        env:
+          MATRIX: ${{ toJSON(matrix) }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_REPOSITORY -cne 'native-rs/sdk' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Only isolated SDK test runner'}
+          $v=$env:MATRIX|ConvertFrom-Json
+          $root=Join-Path $env:RUNNER_TEMP 'native-binding-qa'
+          $null=New-Item -ItemType Directory $root
+          $asset=Join-Path $root 'package.exe'
+          Invoke-WebRequest "https://github.com/$($v.repo)/releases/download/$($v.tag)/$($v.asset)" -OutFile $asset -TimeoutSec 120
+          if((Get-Item $asset).Length -ne $v.asset_bytes -or (Get-FileHash $asset).Hash -ine $v.asset_sha){throw 'Wrong public canary package'}
+          # This is deliberately not native.binding-release.v1. Its source is
+          # this SDK test run (not the published component commit); no authority
+          # verifier may consume it as release provenance.
+          @{
+            schema='native.binding-canary.fixture.v1';sdk_rev='67d01a2783b73f288c7a04e0262c3ce936ded147';bridge_rev='80cc2c43728a94cc52830760ac437de21b75ff17';
+            proof=@{component=$v.component;tag=$v.tag;commit=$env:GITHUB_SHA;asset=$v.asset;asset_bytes=$v.asset_bytes;asset_sha256=$v.asset_sha;
+             exe=$v.exe;exe_bytes=$v.exe_bytes;exe_sha256=$v.exe_sha;arp=$v.arp}
+          }|ConvertTo-Json -Depth 6|Set-Content (Join-Path $root 'native.binding-release.v1.json')
+      - name: Build exact reviewed Bridge probe
+        shell: pwsh
+        working-directory: pinned-qa
+        env:
+          MATRIX: ${{ toJSON(matrix) }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $v=$env:MATRIX|ConvertFrom-Json
+          if((git rev-parse HEAD).Trim() -cne $v.commit){throw 'Wrong pinned fixture'}
+          if($v.component -eq 'native.clip'){
+            cargo build --locked --release --example verify_windows_binding
+          }elseif($v.component -eq 'native.srez'){
+            cargo build --locked --release --example verify_windows_binding --manifest-path srez/Cargo.toml
+          }else{throw 'Wrong component'}
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+      - name: Extract the exact reusable workflow's independent Windows exercise
+        shell: pwsh
+        run: |
+          # Extract from a fixed named step in this checked-out candidate SDK.
+          # No manifest-controlled names or code. This is a disposable PR test.
+          python -c "from pathlib import Path; text=Path('.github/workflows/release-binding-attest.yml').read_text(); body=text.split('      - name: Exercise installed package independently on fresh hosted Windows\n',1)[1].split('        run: |\n',1)[1].split('\n      - name: Seal independently installed proof',1)[0]; code='\n'.join(line[10:] for line in body.split('\n')); Path('pinned-qa/canary-exercise.ps1').write_text(code,encoding='utf-8')"
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+      - name: Run actual independent Windows exercise; no token or OIDC
+        shell: pwsh
+        working-directory: pinned-qa
+        run: |
+          pwsh -NoLogo -NoProfile -File ./canary-exercise.ps1
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+      - name: Check synthetic canary receipt is exact and not a production source
+        shell: pwsh
+        working-directory: pinned-qa
+        env:
+          MATRIX: ${{ toJSON(matrix) }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $v=$env:MATRIX|ConvertFrom-Json
+          $files=@(Get-ChildItem binding-evidence -File)
+          if($files.Count -ne 1){throw 'Expected one independent canary result'}
+          $result=Get-Content $files[0].FullName -Raw|ConvertFrom-Json
+          $p=$result.packages[0]
+          if($result.source_commit -cne $env:GITHUB_SHA -or $result.repository_id -ne [long]$env:GITHUB_REPOSITORY_ID -or
+             $result.repository_id -in 1491166842,1491166455 -or $result.component -cne $v.component -or
+             $result.tag -cne $v.tag -or $result.scenario -cne $v.scenario -or $p.installed_exe_sha256 -cne $v.exe_sha -or
+             $p.installed_exe_bytes -ne $v.exe_bytes -or $p.asset_sha256 -cne $v.asset_sha){throw 'Canary exact installed identity mismatch'}
+          # Do not publish production-looking evidence. This summary carries
+          # its fixture nature and has no schema accepted by Hub or signer.
+          @{
+            schema='native.binding.canary-result.v1'; authority=$false; component=$v.component; tag=$v.tag;
+            published_component_commit=$v.commit; sdk_fixture_commit=$env:GITHUB_SHA;
+            installed_sha256=$p.installed_exe_sha256; installed_bytes=$p.installed_exe_bytes;
+            result='PASS'; run=$env:GITHUB_RUN_ID
+          }|ConvertTo-Json|Set-Content canary-result.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: no-authority-canary-${{ matrix.component }}
+          path: pinned-qa/canary-result.json
+          retention-days: 7
+          if-no-files-found: error
