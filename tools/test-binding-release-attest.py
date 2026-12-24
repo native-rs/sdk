@@ -45,6 +45,11 @@ def hosted_zip():
             assert 0 < z.getinfo("transport-canary.json").file_size <= 8192
             assert z.read("transport-canary.json") == (ROOT/"transport-canary.json").read_bytes()
     print("Both exact API helpers retrieved same-run immutable Actions ZIP bytes",want)
+    # Separate media selector: public release setup must remain octet-stream.
+    route="repos/native-rs/clip/releases/assets/930576065"
+    raw=scope["gh"](route,binary=True)
+    assert len(raw) == 6539832 and digest(raw) == "6b5907614214c48703419ef323d35b69eed9b9fa6f063e785ba6ab597524dd73"
+    print("Exact public release binary selector passed")
 
 def digest(b):
     return hashlib.sha256(b).hexdigest()
