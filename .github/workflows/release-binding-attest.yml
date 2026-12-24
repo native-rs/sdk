@@ -100,15 +100,19 @@ jobs:
           def sha(data):
               return hashlib.sha256(data).hexdigest()
           
-          def gh(path, *, paged=False, binary=False):
+          def gh(path, *, paged=False, binary=False, archive=False):
               args = ["gh", "api"]
               if paged:
                   args += ["--paginate", "--slurp"]
-              if binary:
+              need(not (archive and binary), "conflicting response media")
+              if archive:
+                  need(re.fullmatch(r"repos/[a-z0-9-]+/[a-z0-9-]+/actions/artifacts/[1-9][0-9]*/zip", path), "invalid artifact ZIP route")
+                  args += ["-H", "Accept: application/vnd.github+json"]
+              elif binary:
                   args += ["-H", "Accept: application/octet-stream"]
               result = subprocess.run(args + [path], check=True, stdout=subprocess.PIPE,
                                       timeout=120).stdout
-              return result if binary else decode(result)
+              return result if (binary or archive) else decode(result)
           
           def paginate(path, field=None):
               need("?" not in path, "pagination path")
@@ -257,7 +261,7 @@ jobs:
                    and a["workflow_run"]["head_repository_id"] == case[0] and a["workflow_run"]["head_branch"] == "main"
                    and job["started_at"] <= a["created_at"] <= job["completed_at"]
                    and a["digest"].startswith("sha256:") and HEX64.fullmatch(a["digest"][7:]), "evidence origin mismatch")
-              raw = gh(f"{path}/actions/artifacts/{a['id']}/zip",binary=True)
+              raw = gh(f"{path}/actions/artifacts/{a['id']}/zip",archive=True)
               need(len(raw) == a["size_in_bytes"] and "sha256:"+sha(raw) == a["digest"], "immutable evidence ZIP differs")
               doc,p = evidence(raw,case,commit,run_id)
               lock = gh(f"{path}/contents/{case[11]}?ref={commit}")
@@ -485,10 +489,13 @@ jobs:
               return r
           def parse(b):
               return json.loads(b,object_pairs_hook=pairs,parse_constant=lambda _: (_ for _ in ()).throw(ValueError("nonfinite JSON")))
-          def get(path,pages=False,binary=False):
-              cmd=["gh","api"]+(["--paginate","--slurp"] if pages else [])+(["-H","Accept: application/octet-stream"] if binary else [])
+          def get(path,pages=False,archive=False):
+              cmd=["gh","api"]+(["--paginate","--slurp"] if pages else [])
+              if archive:
+                  require(re.fullmatch(r"repos/[a-z0-9-]+/[a-z0-9-]+/actions/artifacts/[1-9][0-9]*/zip",path),"invalid artifact ZIP route")
+                  cmd += ["-H","Accept: application/vnd.github+json"]
               b=subprocess.run(cmd+[path],check=True,stdout=subprocess.PIPE,timeout=60).stdout
-              return b if binary else parse(b)
+              return b if archive else parse(b)
           def ref_matches(record, ref, commit):
               # Exact lightweight ref, never a commits/{name} path (a branch
               # named like a release tag could otherwise shadow a moved tag).
@@ -526,7 +533,7 @@ jobs:
                   and w["id"]==run and w["head_sha"]==p["commit"] and w["repository_id"]==rid
                   and w["head_repository_id"]==rid and w["head_branch"]=="main"
                   and j["started_at"]<=artifact["created_at"]<=j["completed_at"],"independent proof origin mismatch")
-          zbytes=get(f"{base}/actions/artifacts/{aid}/zip",binary=True)
+          zbytes=get(f"{base}/actions/artifacts/{aid}/zip",archive=True)
           require(len(zbytes)==artifact["size_in_bytes"] and artifact["digest"]=="sha256:"+sha(zbytes),"proof archive mismatch")
           with zipfile.ZipFile(io.BytesIO(zbytes)) as z:
               require(z.namelist()==[filename] and 0<z.getinfo(filename).file_size<=8192,"unexpected independent evidence folder")
