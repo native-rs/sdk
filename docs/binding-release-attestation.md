@@ -1,9 +1,12 @@
-# Binding release provenance (draft; not enabled)
+# Binding release provenance (reviewed workflow candidate)
 
-This is an isolated signer proposal. No release workflow calls it, no new
-component permission has been granted, and no production signature has been
-created. Hub must not authorize it until an independent live end-to-end gate
-and explicit review of the immutable signer revision.
+This candidate contains the reusable production-stage signer. Actual component
+callers must pin its exact reviewed commit and satisfy their existing release
+checks. No component is authorized merely by merging SDK, and no real component
+release signature or Hub publication is claimed by this candidate alone.
+The independent read-only Windows canaries and a separate genuine synthetic
+keyless signing probe have passed; full component draft/promotion and
+independent Hub verification remain required.
 
 ## Inputs and outputs
 
@@ -56,11 +59,14 @@ The minimal independent GitHub-hosted signer downloads only this seal job's
 immutable artifact ID and checks the expected digest before asking GitHub's
 official keyless attestation action to sign a single manifest subject. It
 executes no caller code. It self-verifies the resulting bundle with GitHub CLI
-and exact source/workflow constraints before uploading only these two small
-files. **The draft's signer is hard-disabled (`if: false`)**; no production
-caller exists and no OIDC signature has been issued. A hosted non-authorizing
-canary must first prove all independent fixture assumptions; then approve
-and verify the genuine keyless signer before enabling future production use.
+and exact source/workflow constraints before uploading only these two small files. The OIDC/attestation
+write scopes are confined to this one Linux job. It signs only the sealed
+single-subject manifest and cannot write releases. The independent job and
+seal still have read-only permissions. The signer rechecks the exact untouched
+draft and current tag/main before and after signing; verified certificate
+claims must identify the exact immutable reusable workflow and invocation.
+A separate synthetic probe has confirmed these real certificate fields and
+Rekor verification, but it is never production authority.
 
 - `native.binding-release.v1.json`: schema + sdk_rev + bridge_rev + proof (exact
   component identity, stable release ID and tag, commit, asset ID/SHA/size,
@@ -74,15 +80,26 @@ current stable public metadata matching every bound identity before granting
 live IPC. These fields are not an installation request or a user's hotkey
 consent. No installer is attached to the signed manifest artifact.
 
-## Proposed producer migration (not wired)
+The workflow returns `artifact_id`, `artifact_digest` (archive SHA-256),
+`manifest_sha`, `bundle_sha`, `signer_sha` (observed certificate digest), and
+`attestation_id`. These outputs are not trust anchors. The caller finalizer
+must compare the archive/files to their exact returned SHA-256, compare
+`signer_sha` and certificate SAN/build signer digest to the **literal**
+reviewed immutable `uses: ...@<sha>` pin, and independently verify the
+certificate and signed subject using official `gh attestation verify`.
+Without all outputs and checks it must refuse promotion. No unsigned fallback.
+
+## Producer migration
 
 1. Preserve all currently mandatory build/install/upgrade and Win+V /
    Win+Shift+S tests. Split the publish job into draft stage (contents: write),
-   reusable signer call, when approved (contents: read, actions: read,
+   reusable signer call (contents: read, actions: read,
    attestations: write, id-token: write), finalizer (contents: write). Use the exact reviewed
-   reusable workflow commit. The workflow below itself has no publish scope.
+   reusable workflow commit. The reusable workflow itself has no publish scope.
 2. Finalizer downloads the signer artifact from the same run and verifies
-   signature and exact published manifest+asset identities before uploading
+   signature with exact signer SHA, source SHA/ref, issuer, source/owner IDs,
+   exact caller workflow, github-hosted runner and run/attempt, and exact
+   published manifest+asset identities before uploading
    the two metadata attachments. Ensure tag/commit, draft release ID, setup
    asset ID/digest/size and intended ordinary release all match; refuse
    overwritten or partial authority files. Publish only now; anonymously
@@ -92,8 +109,8 @@ consent. No installer is attached to the signed manifest artifact.
    runner claim, and the precise immutable signer SAN/digest, rather than
    guessing the cert fields. Verify trusted timestamp, certificate, transparency
    log and signed subject; no self-hosted, PR, branch, fork or unsupported trust
-   fallback. The host identity and actual signed-bundle behavior have not yet
-   been tested by this draft. Verification must work without installing gh on
+   fallback. The synthetic probe verified real signer/caller certificate fields, but a
+   production bundle still needs the real caller release and Hub verification. Verification must work without installing gh on
    the user's machine.
 4. Only then enable new-releases authority in Hub. Old narrow reviewed proof
    remains compatible; no unsigned manifest ever new-authorizes IPC. The
@@ -108,6 +125,12 @@ consent. No installer is attached to the signed manifest artifact.
 
 The SDK's existing tests and native-setup migration policy are unchanged.
 `python3 tools/test-binding-release-attest.py` runs offline parser/payload/context
-regressions with synthetic nonexecutable PE bytes and no signature. Future
-live validation needs a staged test release and a real OIDC/Sigstore attestation,
-not a fabricated test signature or a retroactive signature on public Clip/Srez.
+regressions with synthetic nonexecutable PE bytes and no signature. The production-stage claim parser tests also exercise stale attempt, foreign
+identity, wrong signed subject and foreign log. Independent Windows canary
+`51516829845` passed Clip 0.9.10 and Srez 0.1.27 with authority:false; genuine
+synthetic probe `51518464492` passed official offline verification and is not
+production authority. The real end-to-end caller draft/sign/publish/Hub path
+must be verified using future versions, not retroactively signing old public
+Clip/Srez. A re-run must never consume a previous attempt's artifact; if a
+workflow cannot produce fresh unique same-attempt evidence, fail closed and
+start a new legitimate run rather than reusing stale data.

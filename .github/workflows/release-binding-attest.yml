@@ -1,11 +1,25 @@
-# Draft only: no caller is wired. Do not approve its Fulcio signer identity
-# until a genuine hosted probe and independent Hub verification have passed.
+# Release provenance for the fixed, reviewed Native bindings. The caller must
+# pin the immutable reviewed SHA of this workflow. It cannot publish a release.
 name: Native binding release provenance
 on:
   workflow_call:
+    outputs:
+      artifact_id:
+        value: ${{ jobs.attest.outputs.artifact_id }}
+      artifact_digest:
+        value: ${{ jobs.attest.outputs.artifact_digest }}
+      manifest_sha:
+        value: ${{ jobs.attest.outputs.manifest_sha }}
+      bundle_sha:
+        value: ${{ jobs.attest.outputs.bundle_sha }}
+      signer_sha:
+        value: ${{ jobs.attest.outputs.signer_sha }}
+      attestation_id:
+        value: ${{ jobs.attest.outputs.attestation_id }}
 permissions: {}
 jobs:
   assemble:
+    if: github.event_name == 'push' && github.repository_owner_id == '367345899' && github.ref == 'refs/heads/main' && ((github.repository == 'native-rs/clip' && github.repository_id == '1491166842' && github.workflow_ref == 'native-rs/clip/.github/workflows/windows.yml@refs/heads/main') || (github.repository == 'native-rs/srez' && github.repository_id == '1491166455' && github.workflow_ref == 'native-rs/srez/.github/workflows/release.yml@refs/heads/main'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -114,7 +128,8 @@ jobs:
                    and env.get("GITHUB_WORKFLOW_REF") == f"{repo}/.github/workflows/{case[6]}@refs/heads/main"
                    and env.get("RUNNER_ENVIRONMENT") == "github-hosted"
                    and HEX40.fullmatch(env.get("GITHUB_SHA", "")), "unapproved release event")
-              need(env.get("GITHUB_RUN_ID","").isdigit() and env.get("GITHUB_RUN_ATTEMPT","").isdigit(), "bad run identity")
+              need(env.get("GITHUB_RUN_ID","").isdigit() and env.get("GITHUB_RUN_ATTEMPT","").isdigit()
+                   and positive(int(env["GITHUB_RUN_ID"])) and positive(int(env["GITHUB_RUN_ATTEMPT"])), "bad run identity")
               return repo, case, env["GITHUB_SHA"], int(env["GITHUB_RUN_ID"]), int(env["GITHUB_RUN_ATTEMPT"])
           
           def evidence(raw, case, commit, run):
@@ -231,6 +246,7 @@ jobs:
                    and a["size_in_bytes"] <= MAX_PROOF_ZIP
                    and a["workflow_run"]["id"] == run_id and a["workflow_run"]["head_sha"] == commit
                    and a["workflow_run"]["repository_id"] == case[0]
+                   and a["workflow_run"]["head_repository_id"] == case[0] and a["workflow_run"]["head_branch"] == "main"
                    and job["started_at"] <= a["created_at"] <= job["completed_at"]
                    and a["digest"].startswith("sha256:") and HEX64.fullmatch(a["digest"][7:]), "evidence origin mismatch")
               raw = gh(f"{path}/actions/artifacts/{a['id']}/zip",binary=True)
@@ -492,6 +508,7 @@ jobs:
                   and artifact["id"]==aid and artifact["name"]=="native-binding-independent-installed-proof"
                   and artifact["expired"] is False and 0<artifact["size_in_bytes"]<=65536
                   and w["id"]==run and w["head_sha"]==p["commit"] and w["repository_id"]==rid
+                  and w["head_repository_id"]==rid and w["head_branch"]=="main"
                   and j["started_at"]<=artifact["created_at"]<=j["completed_at"],"independent proof origin mismatch")
           zbytes=get(f"{base}/actions/artifacts/{aid}/zip",binary=True)
           require(len(zbytes)==artifact["size_in_bytes"] and artifact["digest"]=="sha256:"+sha(zbytes),"proof archive mismatch")
@@ -508,6 +525,18 @@ jobs:
           require(e["packages"][0]==dict(family="native-setup",asset_name=p["asset"],asset_bytes=p["asset_bytes"],
                   asset_sha256=p["asset_sha256"],installed_exe=p["exe"],installed_exe_bytes=p["exe_bytes"],
                   installed_exe_sha256=p["exe_sha256"],arp_identity=p["arp"],windows_run_id=run),"independent PE mismatch")
+          # The independent fixture may take a long time. Refuse stale main,
+          # moved tag, replacement setup or concurrent authority/promotion.
+          release=get(f"{base}/releases/{p['release_id']}")
+          assets=[x for x in release["assets"] if x["name"]==p["asset"]]
+          require(release["id"]==p["release_id"] and release["draft"] is True
+                  and release["prerelease"] is False and release["tag_name"]==p["tag"]
+                  and release["target_commitish"]==p["commit"] and len(assets)==1
+                  and assets[0]["id"]==p["asset_id"] and assets[0]["state"]=="uploaded"
+                  and assets[0]["size"]==p["asset_bytes"] and assets[0]["digest"]=="sha256:"+p["asset_sha256"]
+                  and not any(x["name"] in ("native.binding-release.v1.json","native.binding-release.v1.sigstore.json") for x in release["assets"])
+                  and get(f"{base}/commits/main")["sha"]==p["commit"]
+                  and get(f"{base}/commits/{p['tag']}")["sha"]==p["commit"],"staged draft or source changed before sealing")
           p.update(attestation_job=j["id"],attestation_artifact=aid,attestation_sha256=sha(zbytes))
           out=root/"native-binding-sealed"; out.mkdir()
           data=(json.dumps(doc,sort_keys=True,separators=(",",":"))+"\n").encode()
@@ -524,27 +553,32 @@ jobs:
           retention-days: 7
 
   attest:
-    # Disabled until a hosted canary proves the independent gate and Hub verifies
-    # the real certificate/bundle. No OIDC signature is issued by this draft.
-    if: ${{ false }}
     needs: seal
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       actions: read
-      # Deliberately no id-token or attestations permission in this draft.
-      # Both would need write scope in a separately reviewed activation.
+      id-token: write
+      attestations: write
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+      manifest_sha: ${{ needs.seal.outputs.manifest_sha }}
+      bundle_sha: ${{ steps.verify.outputs.bundle_sha }}
+      signer_sha: ${{ steps.verify.outputs.signer_sha }}
+      attestation_id: ${{ steps.signature.outputs.attestation-id }}
     steps:
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           artifact-ids: ${{ needs.seal.outputs.artifact_id }}
           merge-multiple: true
           path: ${{ runner.temp }}/native-binding-signed
-      - name: Match only the immutable manifest from the checked job
+      - name: Match only sealed manifest and ensure the exact draft is still untouched
         shell: bash
         env:
           SHA: ${{ needs.seal.outputs.manifest_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/native-binding-signed"
@@ -554,28 +588,120 @@ jobs:
           test -f "$f" && test ! -L "$f"
           test "$(wc -c < "$f")" -le 16384
           printf '%s  %s\n' "$SHA" "$f" | sha256sum -c -
+          # This script comes only from the immutable reusable workflow.
+          # It runs again *after* signature, while publication is still a draft.
+          cat > "$RUNNER_TEMP/native-binding-draft-check.py" <<'PY'
+          import json,os,pathlib,re,subprocess
+          def require(ok,message):
+              if not ok:
+                  raise ValueError(message)
+          def get(path):
+              return json.loads(subprocess.run(["gh","api",path],check=True,
+                                stdout=subprocess.PIPE,timeout=30).stdout)
+          e=os.environ
+          p=json.loads(pathlib.Path("native.binding-release.v1.json").read_bytes())["proof"]
+          case={
+              "native-rs/clip":("native.clip",1491166842,"windows.yml"),
+              "native-rs/srez":("native.srez",1491166455,"release.yml"),
+          }[e["GITHUB_REPOSITORY"]]
+          repo=e["GITHUB_REPOSITORY"]
+          require(p["repo"]==repo and p["repo_id"]==case[1]==int(e["GITHUB_REPOSITORY_ID"])
+                  and p["component"]==case[0] and p["family"]=="native-setup"
+                  and p["prerelease"] is False and p["commit"]==e["GITHUB_SHA"]
+                  and e["GITHUB_REPOSITORY_OWNER_ID"]=="367345899" and e["RUNNER_ENVIRONMENT"]=="github-hosted"
+                  and e["GITHUB_EVENT_NAME"]=="push" and e["GITHUB_REF"]=="refs/heads/main"
+                  and e["GITHUB_WORKFLOW_REF"]==f"{repo}/.github/workflows/{case[2]}@refs/heads/main"
+                  and p["attestation_run"]==int(e["GITHUB_RUN_ID"])
+                  and p["attestation_attempt"]==int(e["GITHUB_RUN_ATTEMPT"])>0
+                  and re.fullmatch(r"v(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})",p["tag"]),"manifest not this exact invocation")
+          base="repos/"+repo
+          release=get(f"{base}/releases/{int(p['release_id'])}")
+          assets=[x for x in release["assets"] if x["name"]==p["asset"]]
+          require(release["id"]==p["release_id"] and release["draft"] is True and release["prerelease"] is False
+                  and release["tag_name"]==p["tag"] and release["target_commitish"]==p["commit"]
+                  and len(assets)==1 and assets[0]["id"]==p["asset_id"]
+                  and assets[0]["state"]=="uploaded" and assets[0]["size"]==p["asset_bytes"]
+                  and assets[0]["digest"]=="sha256:"+p["asset_sha256"]
+                  and not any(x["name"] in ("native.binding-release.v1.json","native.binding-release.v1.sigstore.json") for x in release["assets"])
+                  and get(f"{base}/commits/main")["sha"]==p["commit"]
+                  and get(f"{base}/commits/{p['tag']}")["sha"]==p["commit"],"staged draft or main/tag changed")
+          PY
+          python3 "$RUNNER_TEMP/native-binding-draft-check.py"
       - name: Attest the one validated manifest via GitHub OIDC
         id: signature
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
           subject-path: ${{ runner.temp }}/native-binding-signed/native.binding-release.v1.json
           show-summary: false
-      - name: Check signature with official verifier before packaging it
+      - name: Verify genuine certificate, immutable signer, subject and caller before packaging
+        id: verify
         env:
           GH_TOKEN: ${{ github.token }}
           BUNDLE: ${{ steps.signature.outputs.bundle-path }}
+          SHA: ${{ needs.seal.outputs.manifest_sha }}
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/native-binding-signed"
+          test -f "$BUNDLE" && test ! -L "$BUNDLE"
+          test "$(wc -c < "$BUNDLE")" -le 262144
           cp -- "$BUNDLE" native.binding-release.v1.sigstore.json
+          printf '%s  %s\n' "$SHA" native.binding-release.v1.json | sha256sum -c -
           gh attestation verify native.binding-release.v1.json \
             --bundle native.binding-release.v1.sigstore.json \
             --repo "$GITHUB_REPOSITORY" \
             --signer-workflow native-rs/sdk/.github/workflows/release-binding-attest.yml \
             --source-ref refs/heads/main --source-digest "$GITHUB_SHA" \
-            --deny-self-hosted-runners
+            --cert-oidc-issuer https://token.actions.githubusercontent.com \
+            --deny-self-hosted-runners --format json > "$RUNNER_TEMP/native-binding-verified.json"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,re
+          def need(ok,message):
+              if not ok: raise ValueError(message)
+          env=os.environ
+          sig=pathlib.Path("native.binding-release.v1.sigstore.json").read_bytes()
+          b=json.loads(sig)
+          need(b["mediaType"]=="application/vnd.dev.sigstore.bundle.v0.3+json"
+               and "dsseEnvelope" in b and "certificate" in b["verificationMaterial"],"wrong Sigstore bundle")
+          entries=b["verificationMaterial"]["tlogEntries"]
+          need(len(entries)==1 and entries[0].get("inclusionProof") and entries[0].get("inclusionPromise"),"missing public log proof")
+          checked=json.loads((pathlib.Path(env["RUNNER_TEMP"])/"native-binding-verified.json").read_bytes())
+          need(type(checked) is list and len(checked)==1,"one verified attestation required")
+          v=checked[0]["verificationResult"];c=v["signature"]["certificate"]
+          signer=c["buildSignerDigest"]
+          need(re.fullmatch(r"[0-9a-f]{40}",signer),"signer not a commit")
+          uri="https://github.com/native-rs/sdk/.github/workflows/release-binding-attest.yml@"+signer
+          repo=env["GITHUB_REPOSITORY"]
+          source="https://github.com/"+repo
+          commit=env["GITHUB_SHA"]
+          need(c["subjectAlternativeName"]==uri and c["buildSignerURI"]==uri
+               and c["issuer"]=="https://token.actions.githubusercontent.com"
+               and c["runnerEnvironment"]=="github-hosted"
+               and c["sourceRepositoryURI"]==source
+               and c["sourceRepositoryDigest"]==commit
+               and c["sourceRepositoryIdentifier"]==env["GITHUB_REPOSITORY_ID"]
+               and c["sourceRepositoryOwnerURI"]=="https://github.com/native-rs"
+               and c["sourceRepositoryOwnerIdentifier"]=="367345899"
+               and c["sourceRepositoryRef"]=="refs/heads/main"
+               and c["buildConfigURI"]=="https://github.com/"+env["GITHUB_WORKFLOW_REF"]
+               and c["buildConfigDigest"]==commit and c["buildTrigger"]=="push"
+               and c["sourceRepositoryVisibilityAtSigning"]=="public"
+               and c["runInvocationURI"]==f"{source}/actions/runs/{env['GITHUB_RUN_ID']}/attempts/{env['GITHUB_RUN_ATTEMPT']}",
+               "unapproved certificate identity or invocation")
+          need(any(t["type"]=="Tlog" and t["uri"] in ("https://rekor.sigstore.dev","https://log2025-1.rekor.sigstore.dev")
+                   for t in v["verifiedTimestamps"]),"no verified Sigstore public timestamp")
+          st=v["statement"]
+          need(st["_type"]=="https://in-toto.io/Statement/v1" and st["predicateType"]=="https://slsa.dev/provenance/v1"
+               and st["subject"]==[{"name":"native.binding-release.v1.json","digest":{"sha256":env["SHA"]}}],"wrong signed subject")
+          with open(env["GITHUB_OUTPUT"],"a") as out:
+              out.write("bundle_sha="+hashlib.sha256(sig).hexdigest()+"\n")
+              out.write("signer_sha="+signer+"\n")
+          PY
+          # The caller independently checks the returned signer SHA against
+          # its literal immutable workflow ref, not against signer self-report.
+          python3 "$RUNNER_TEMP/native-binding-draft-check.py"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        id: upload
         with:
           name: native-binding-signed-manifest
           path: |

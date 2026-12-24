@@ -60,7 +60,7 @@ class Policy(unittest.TestCase):
         for k,v in (("GITHUB_REPOSITORY_ID","42"),("GITHUB_REPOSITORY_OWNER_ID","42"),
                     ("GITHUB_EVENT_NAME","pull_request"),("GITHUB_REF","refs/tags/v1"),
                     ("GITHUB_WORKFLOW_REF",self.repo+"/.github/workflows/other.yml@refs/heads/main"),
-                    ("RUNNER_ENVIRONMENT","self-hosted"),("GITHUB_SHA","main")):
+                    ("RUNNER_ENVIRONMENT","self-hosted"),("GITHUB_SHA","main"),("GITHUB_RUN_ATTEMPT","0")):
             with self.subTest(k=k),self.assertRaises(ValueError):
                 scope["identity"](dict(self.env,**{k:v}))
     def test_evidence_switch(self):
@@ -88,6 +88,78 @@ class Policy(unittest.TestCase):
                     package(self.case,b"MZ another"),package(self.case,self.pe,traversal=True)):
             with self.assertRaises((ValueError,UnicodeDecodeError)):
                 scope["extract_payload"](raw,self.case,self.p,"v1.0.0")
+
+# This unit tests the structural claim checks *after* gh has verified a real
+# signature in the workflow. Here, all JSON is synthetic and never an
+# authorization, token, certificate, or claim of successful crypto verification.
+class VerifiedClaimPolicy(unittest.TestCase):
+    def setUp(self):
+        import copy
+        import os
+        import tempfile
+        self.os=os
+        self.oldcwd=Path.cwd()
+        self.tmp=tempfile.TemporaryDirectory()
+        self.root=Path(self.tmp.name)
+        os.chdir(self.root)
+        self.sha="a"*64; self.signer="b"*40; self.commit="c"*40
+        self.repo="native-rs/clip"; self.repo_id="1491166842"
+        self.ref=self.repo+"/.github/workflows/windows.yml@refs/heads/main"
+        source="https://github.com/"+self.repo
+        uri="https://github.com/native-rs/sdk/.github/workflows/release-binding-attest.yml@"+self.signer
+        self.cert={"buildSignerDigest":self.signer,"buildSignerURI":uri,"subjectAlternativeName":uri,
+                   "issuer":"https://token.actions.githubusercontent.com","runnerEnvironment":"github-hosted",
+                   "sourceRepositoryURI":source,"sourceRepositoryDigest":self.commit,
+                   "sourceRepositoryIdentifier":self.repo_id,"sourceRepositoryOwnerURI":"https://github.com/native-rs",
+                   "sourceRepositoryOwnerIdentifier":"367345899","sourceRepositoryRef":"refs/heads/main",
+                   "buildConfigURI":"https://github.com/"+self.ref,"buildConfigDigest":self.commit,
+                   "buildTrigger":"push","sourceRepositoryVisibilityAtSigning":"public",
+                   "runInvocationURI":source+"/actions/runs/42/attempts/3"}
+        self.check={"signature":{"certificate":self.cert},
+                    "verifiedTimestamps":[{"type":"Tlog","uri":"https://rekor.sigstore.dev"}],
+                    "statement":{"_type":"https://in-toto.io/Statement/v1","predicateType":"https://slsa.dev/provenance/v1",
+                                 "subject":[{"name":"native.binding-release.v1.json","digest":{"sha256":self.sha}}]}}
+        self.sig={"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","dsseEnvelope":{},
+                  "verificationMaterial":{"certificate":{},"tlogEntries":[{"inclusionProof":True,"inclusionPromise":True}]}}
+        self.env={"RUNNER_TEMP":str(self.root),"GITHUB_OUTPUT":str(self.root/"outputs"),
+                  "GITHUB_REPOSITORY":self.repo,"GITHUB_REPOSITORY_ID":self.repo_id,
+                  "GITHUB_SHA":self.commit,"GITHUB_WORKFLOW_REF":self.ref,
+                  "GITHUB_RUN_ID":"42","GITHUB_RUN_ATTEMPT":"3","SHA":self.sha}
+        # Extract the exact post-gh code, not a copied implementation.
+        att=yaml.split("  attest:\n",1)[1]
+        block=att.split("          python3 - <<'PY'\n",1)[1].split("\n          PY\n",1)[0]
+        self.code=compile("\n".join(line[10:] for line in block.split("\n")),"<verified claim policy>","exec")
+    def tearDown(self):
+        self.os.chdir(self.oldcwd)
+        self.tmp.cleanup()
+    def run_policy(self):
+        from unittest.mock import patch
+        Path("native.binding-release.v1.sigstore.json").write_text(json.dumps(self.sig))
+        Path("native-binding-verified.json").write_text(json.dumps([{"verificationResult":self.check}]))
+        with patch.dict(self.os.environ,self.env,clear=True):
+            exec(self.code,{})
+    def test_exact_verified_claim_shape(self):
+        self.run_policy()
+        self.assertIn("signer_sha="+self.signer,Path("outputs").read_text())
+    def test_wrong_cert_claims_refused(self):
+        for key,bad in (
+            ("buildSignerDigest","d"*40),("buildSignerURI","https://github.com/native-rs/sdk/.github/workflows/keyless-canary-reusable.yml@"+self.signer),
+            ("subjectAlternativeName","unrelated"),("issuer","https://other.invalid"),("runnerEnvironment","self-hosted"),
+            ("sourceRepositoryIdentifier","1491169353"),("sourceRepositoryOwnerIdentifier","2"),
+            ("sourceRepositoryRef","refs/pull/42/merge"),("buildConfigURI","https://github.com/native-rs/clip/.github/workflows/other.yml@refs/heads/main"),("buildConfigDigest","d"*40),
+            ("runInvocationURI","https://github.com/native-rs/clip/actions/runs/42/attempts/2"),("buildTrigger","pull_request"),
+            ("sourceRepositoryVisibilityAtSigning","private")):
+            with self.subTest(key=key):
+                old=self.cert[key];self.cert[key]=bad
+                with self.assertRaises((ValueError,TypeError)):self.run_policy()
+                self.cert[key]=old
+    def test_unrelated_subject_and_other_log_refused(self):
+        old=self.check["statement"]["subject"][0]["name"]
+        self.check["statement"]["subject"][0]["name"]="native.binding-signing-canary.v1.json"
+        with self.assertRaises(ValueError):self.run_policy()
+        self.check["statement"]["subject"][0]["name"]=old
+        self.check["verifiedTimestamps"]=[{"type":"Tlog","uri":"https://example.invalid"}]
+        with self.assertRaises(ValueError):self.run_policy()
 
 if __name__=="__main__":
     unittest.main()
