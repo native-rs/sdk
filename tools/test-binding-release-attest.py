@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Offline policy regressions, no network/credential/signature or installer execution."""
+import ast
 import hashlib
+import os
+import sys
 import io
 import json
 from pathlib import Path
@@ -14,6 +17,39 @@ yaml = (ROOT / ".github/workflows/release-binding-attest.yml").read_text()
 body = yaml.split("          python3 - <<'PY'\n",1)[1].split("\n          PY\n",1)[0]
 scope = {"__name__":"signer_fixture"}
 exec(compile("\n".join(line[10:] for line in body.split("\n")), "<checked workflow>", "exec"),scope)
+
+# Extract the exact seal transport helper without running the sealing job.
+seal_block = yaml.split("  seal:\n",1)[1].split("          python3 - <<'PY'\n",1)[1].split("\n          PY\n",1)[0]
+seal_defs = {"subprocess":subprocess,"re":__import__("re"),"json":json}
+seal_tree = ast.parse("\n".join(line[10:] for line in seal_block.split("\n")))
+wanted = {"require","pairs","parse","get"}
+exec(compile(ast.Module(body=[node for node in seal_tree.body if isinstance(node,ast.FunctionDef) and node.name in wanted],type_ignores=[]),"<seal transport>","exec"),seal_defs)
+
+def hosted_zip():
+    """Fetch one actual same-run Actions ZIP with both production helpers, no authority."""
+    aid = int(os.environ["ARTIFACT_ID"])
+    assert aid > 0 and os.environ["GITHUB_REPOSITORY"] == "native-rs/sdk"
+    base = f"repos/native-rs/sdk/actions/artifacts/{aid}"
+    meta = scope["gh"](base)
+    assert meta["id"] == aid and not meta["expired"]
+    assert meta["workflow_run"]["id"] == int(os.environ["GITHUB_RUN_ID"])
+    assert meta["name"] == "no-authority-zip-transport-attempt-"+os.environ["GITHUB_RUN_ATTEMPT"]
+    assert 0 < meta["size_in_bytes"] <= 65536
+    want = os.environ["ARTIFACT_DIGEST"].removeprefix("sha256:")
+    assert meta["digest"] == "sha256:"+want
+    for helper in (scope["gh"],seal_defs["get"]):
+        raw = helper(base+"/zip",archive=True)
+        assert len(raw) == meta["size_in_bytes"] and digest(raw) == want
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            assert z.namelist()==["transport-canary.json"]
+            assert 0 < z.getinfo("transport-canary.json").file_size <= 8192
+            assert z.read("transport-canary.json") == (ROOT/"transport-canary.json").read_bytes()
+    print("Both exact API helpers retrieved same-run immutable Actions ZIP bytes",want)
+    # Separate media selector: public release setup must remain octet-stream.
+    route="repos/native-rs/clip/releases/assets/930576065"
+    raw=scope["gh"](route,binary=True)
+    assert len(raw) == 6539832 and digest(raw) == "6b5907614214c48703419ef323d35b69eed9b9fa6f063e785ba6ab597524dd73"
+    print("Exact public release binary selector passed")
 
 def digest(b):
     return hashlib.sha256(b).hexdigest()
@@ -52,6 +88,25 @@ class Policy(unittest.TestCase):
             z.writestr(self.case[9],json.dumps(self.doc).encode() if raw is None else raw)
             if extra:z.writestr("extra.json","{}")
         return f.getvalue()
+    def test_artifact_zip_media(self):
+        from unittest.mock import patch
+        route="repos/native-rs/sdk/actions/artifacts/123/zip"
+        expected=["gh","api","-H","Accept: application/vnd.github+json",route]
+        raw=b"PK synthetic fixture"
+        for helper in (scope["gh"],seal_defs["get"]):
+            with patch.object(subprocess,"run") as process:
+                process.return_value.stdout=raw
+                self.assertEqual(helper(route,archive=True),raw)
+                self.assertEqual(process.call_args.args[0],expected)
+                with self.assertRaises(ValueError):
+                    helper("repos/native-rs/sdk/releases/assets/123",archive=True)
+        with patch.object(subprocess,"run") as process:
+            process.return_value.stdout=raw
+            release="repos/native-rs/sdk/releases/assets/123"
+            self.assertEqual(scope["gh"](release,binary=True),raw)
+            self.assertEqual(process.call_args.args[0],["gh","api","-H","Accept: application/octet-stream",release])
+            with self.assertRaises(ValueError):
+                scope["gh"](route,archive=True,binary=True)
     def test_exact(self):
         scope["identity"](self.env)
         doc,p=scope["evidence"](self.zipped(),self.case,self.commit,17)
@@ -179,4 +234,7 @@ class VerifiedClaimPolicy(unittest.TestCase):
         with self.assertRaises(ValueError):self.run_policy()
 
 if __name__=="__main__":
-    unittest.main()
+    if sys.argv[1:] == ["--hosted-zip"]:
+        hosted_zip()
+    else:
+        unittest.main()
