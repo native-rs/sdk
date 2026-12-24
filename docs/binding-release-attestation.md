@@ -21,7 +21,10 @@ It accepts only a push to main in the two official public repositories:
 
 Organization ID: 367345899. Both producer repositories must retain reviewed
 main and protected version tags; a publisher who can change trusted main and
-its CI is within this trust boundary. GitHub artifacts associate with a
+its CI is within this trust boundary. Readbacks use only exact
+`git/ref/heads/main` and `git/ref/tags/<version>` records with exact ref string,
+object type `commit`, and SHA; branch/tag ambiguity or an annotated tag is
+refused (no implicit peel). GitHub artifacts associate with a
 workflow run, not a cryptographically identified job. The exact known artifact
 name, immutable archive ID/hash, same run/source, creation timestamp within
 the exact successful hosted Windows job and installed receipt are checked.
@@ -48,7 +51,11 @@ Clip a326821d60a0636df05bcd207c0243fa1360f86e and Srez
 50abdd398f0761d18a96ef3b45cf6e9aeb74ff73. It compiles the corresponding fixed
 Bridge probe before starting the candidate; the candidate installer and app
 are untrusted QA targets, with no release-write, attestation or OIDC
-permission and no GH_TOKEN during execution. Tests check actual installed PE
+permission and no GH_TOKEN during execution. The pinned QA harness and
+candidate executable share the same disposable Windows runner account. This
+isolates credentials and the signing job, but does **not** make the harness
+immune to tampering by a fully compromised trusted publisher or a malicious
+candidate that intentionally subverts its own tests. Tests check actual installed PE
 and user choice/ACK lifecycle without inheriting caller test scripts. The
 read-only seal job independently retrieves this job's immutable Windows
 artifact, matches its exact JSON hash, package identity, source, runs and
@@ -127,7 +134,7 @@ Without all outputs and checks it must refuse promotion. No unsigned fallback.
 The SDK's existing tests and native-setup migration policy are unchanged.
 `python3 tools/test-binding-release-attest.py` runs offline parser/payload/context
 regressions with synthetic nonexecutable PE bytes and no signature. The production-stage claim parser tests also exercise stale attempt, foreign
-identity, wrong signed subject and foreign log. Independent Windows canary
+identity, exact ref collision/moved/annotated rejection, wrong signed subject and foreign log. Independent Windows canary
 `51516829845` passed Clip 0.9.10 and Srez 0.1.27 with authority:false; genuine
 synthetic probe `51518464492` passed official offline verification and is not
 production authority. The real end-to-end caller draft/sign/publish/Hub path

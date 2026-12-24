@@ -56,6 +56,23 @@ class Policy(unittest.TestCase):
         scope["identity"](self.env)
         doc,p=scope["evidence"](self.zipped(),self.case,self.commit,17)
         scope["extract_payload"](self.pkg,self.case,p,doc["tag"])
+    def test_exact_ref_identity(self):
+        # A same-named branch, moved tag, annotated tag object, prefix/ref
+        # array, or a commits/{name}-style response is never accepted.
+        ref="tags/v1.0.0"
+        expected={"ref":"refs/"+ref,"object":{"type":"commit","sha":self.commit}}
+        self.assertTrue(scope["ref_matches"](expected,ref,self.commit))
+        for bad in ({"ref":"refs/heads/v1.0.0","object":{"type":"commit","sha":self.commit}},
+                    {"ref":"refs/"+ref,"object":{"type":"commit","sha":"d"*40}},
+                    {"ref":"refs/"+ref,"object":{"type":"tag","sha":self.commit}},
+                    [expected],{"sha":self.commit}):
+            self.assertFalse(scope["ref_matches"](bad,ref,self.commit))
+        self.assertFalse(scope["ref_matches"](expected,"heads/main",self.commit))
+        # All three release rechecks must use explicit Git refs.
+        self.assertNotIn("/commits/",yaml)
+        self.assertEqual(yaml.count("def ref_matches("),3)
+        self.assertEqual(yaml.count("/git/ref/heads/main"),3)
+        self.assertEqual(yaml.count("/git/ref/tags/"),4)
     def test_context_switch(self):
         for k,v in (("GITHUB_REPOSITORY_ID","42"),("GITHUB_REPOSITORY_OWNER_ID","42"),
                     ("GITHUB_EVENT_NAME","pull_request"),("GITHUB_REF","refs/tags/v1"),

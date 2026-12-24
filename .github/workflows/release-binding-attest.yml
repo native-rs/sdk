@@ -117,6 +117,14 @@ jobs:
               need(type(pages) is list and len(pages) <= 10, "too many API pages")
               return [row for page in pages for row in (page[field] if field else page)]
           
+          def ref_matches(record, ref, commit):
+              # Exact lightweight ref, never a commits/{name} path (a branch
+              # named like a release tag could otherwise shadow a moved tag).
+              return (type(record) is dict and record.get("ref") == "refs/"+ref
+                      and type(record.get("object")) is dict
+                      and record["object"].get("type") == "commit"
+                      and record["object"].get("sha") == commit)
+          
           def identity(env):
               repo = env.get("GITHUB_REPOSITORY")
               need(repo in CASES, "unsupported source repository")
@@ -259,7 +267,7 @@ jobs:
               # before requesting signature generation. No existing public release is changed.
               release = once(paginate(f"{path}/releases"),lambda x:x["tag_name"] == doc["tag"],"release draft")
               need(release["draft"] is True and release["prerelease"] is False and release["target_commitish"] == commit
-                   and positive(release["id"]) and gh(f"{path}/commits/{doc['tag']}")["sha"] == commit, "release not exact draft")
+                   and positive(release["id"]) and ref_matches(gh(f"{path}/git/ref/tags/{doc['tag']}"),"tags/"+doc["tag"],commit), "release not exact draft")
               for n in ("native.binding-release.v1.json","native.binding-release.v1.sigstore.json"):
                   need(all(x["name"] != n for x in release["assets"]), "authority asset already present")
               asset = once(release["assets"],lambda x:x["name"] == p["asset_name"],"native setup")
@@ -278,7 +286,7 @@ jobs:
               current = gh(f"{path}/releases/{release['id']}")
               stable_fields = ("id","tag_name","target_commitish","draft","prerelease")
               stable_asset_fields = ("id","name","size","digest","state")
-              need(gh(f"{path}/commits/main")["sha"] == commit and gh(f"{path}/commits/{doc['tag']}")["sha"] == commit
+              need(ref_matches(gh(f"{path}/git/ref/heads/main"),"heads/main",commit) and ref_matches(gh(f"{path}/git/ref/tags/{doc['tag']}"),"tags/"+doc["tag"],commit)
                    and all(current[k] == release[k] for k in stable_fields)
                    and sorted(tuple(a[k] for k in stable_asset_fields) for a in current["assets"])
                        == sorted(tuple(a[k] for k in stable_asset_fields) for a in release["assets"]), "draft changed during validation")
@@ -481,6 +489,14 @@ jobs:
               cmd=["gh","api"]+(["--paginate","--slurp"] if pages else [])+(["-H","Accept: application/octet-stream"] if binary else [])
               b=subprocess.run(cmd+[path],check=True,stdout=subprocess.PIPE,timeout=60).stdout
               return b if binary else parse(b)
+          def ref_matches(record, ref, commit):
+              # Exact lightweight ref, never a commits/{name} path (a branch
+              # named like a release tag could otherwise shadow a moved tag).
+              return (type(record) is dict and record.get("ref") == "refs/"+ref
+                      and type(record.get("object")) is dict
+                      and record["object"].get("type") == "commit"
+                      and record["object"].get("sha") == commit)
+          
           root=pathlib.Path(env["RUNNER_TEMP"])
           raw=(root/"native-binding-assembled/native.binding-release.v1.json").read_bytes()
           require(0<len(raw)<=16384 and sha(raw)==env["MANIFEST_SHA"],"manifest changed")
@@ -535,8 +551,8 @@ jobs:
                   and assets[0]["id"]==p["asset_id"] and assets[0]["state"]=="uploaded"
                   and assets[0]["size"]==p["asset_bytes"] and assets[0]["digest"]=="sha256:"+p["asset_sha256"]
                   and not any(x["name"] in ("native.binding-release.v1.json","native.binding-release.v1.sigstore.json") for x in release["assets"])
-                  and get(f"{base}/commits/main")["sha"]==p["commit"]
-                  and get(f"{base}/commits/{p['tag']}")["sha"]==p["commit"],"staged draft or source changed before sealing")
+                  and ref_matches(get(f"{base}/git/ref/heads/main"),"heads/main",p["commit"])
+                  and ref_matches(get(f"{base}/git/ref/tags/{p['tag']}"),"tags/"+p["tag"],p["commit"]),"staged draft or source changed before sealing")
           p.update(attestation_job=j["id"],attestation_artifact=aid,attestation_sha256=sha(zbytes))
           out=root/"native-binding-sealed"; out.mkdir()
           data=(json.dumps(doc,sort_keys=True,separators=(",",":"))+"\n").encode()
@@ -598,6 +614,14 @@ jobs:
           def get(path):
               return json.loads(subprocess.run(["gh","api",path],check=True,
                                 stdout=subprocess.PIPE,timeout=30).stdout)
+          def ref_matches(record, ref, commit):
+              # Exact lightweight ref, never a commits/{name} path (a branch
+              # named like a release tag could otherwise shadow a moved tag).
+              return (type(record) is dict and record.get("ref") == "refs/"+ref
+                      and type(record.get("object")) is dict
+                      and record["object"].get("type") == "commit"
+                      and record["object"].get("sha") == commit)
+          
           e=os.environ
           p=json.loads(pathlib.Path("native.binding-release.v1.json").read_bytes())["proof"]
           case={
@@ -623,8 +647,8 @@ jobs:
                   and assets[0]["state"]=="uploaded" and assets[0]["size"]==p["asset_bytes"]
                   and assets[0]["digest"]=="sha256:"+p["asset_sha256"]
                   and not any(x["name"] in ("native.binding-release.v1.json","native.binding-release.v1.sigstore.json") for x in release["assets"])
-                  and get(f"{base}/commits/main")["sha"]==p["commit"]
-                  and get(f"{base}/commits/{p['tag']}")["sha"]==p["commit"],"staged draft or main/tag changed")
+                  and ref_matches(get(f"{base}/git/ref/heads/main"),"heads/main",p["commit"])
+                  and ref_matches(get(f"{base}/git/ref/tags/{p['tag']}"),"tags/"+p["tag"],p["commit"]),"staged draft or main/tag changed")
           PY
           python3 "$RUNNER_TEMP/native-binding-draft-check.py"
       - name: Attest the one validated manifest via GitHub OIDC
