@@ -310,8 +310,11 @@ mod tests {
             clip.iter().map(|r| r.from).collect::<Vec<_>>(),
             ["0.9.0", "0.9.1"]
         );
-        assert!(clip.iter().all(|r| r.to == ["0.9.9", "0.9.10", "0.9.11", "0.9.12"]
-            && only_audited_actions(r, &Manifest::default())
-            && !only_audited_actions(r, &shape)));
+        assert!(
+            clip.iter()
+                .all(|r| r.to == ["0.9.9", "0.9.10", "0.9.11", "0.9.12"]
+                    && only_audited_actions(r, &Manifest::default())
+                    && !only_audited_actions(r, &shape))
+        );
     }
 }
