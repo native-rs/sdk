@@ -1,0 +1,62 @@
+# Non-authorizing, narrowly scoped signing probe; never used by native Hub.
+name: Keyless binding signing probe (synthetic only)
+on:
+  workflow_call:
+permissions: {}
+jobs:
+  synthetic:
+    if: github.event_name == 'push' && github.repository == 'native-rs/sdk' && github.repository_id == '1491169353' && github.repository_owner_id == '367345899' && github.ref == 'refs/heads/security/binding-signature-canary' && github.workflow_ref == 'native-rs/sdk/.github/workflows/keyless-canary-caller.yml@refs/heads/security/binding-signature-canary'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Create constant synthetic subject (no inputs or caller checkout)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = native-rs/sdk
+          test "$GITHUB_REPOSITORY_ID" = 1491169353
+          test "$GITHUB_REPOSITORY_OWNER_ID" = 367345899
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/security/binding-signature-canary
+          test "$GITHUB_WORKFLOW_REF" = native-rs/sdk/.github/workflows/keyless-canary-caller.yml@refs/heads/security/binding-signature-canary
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir "$RUNNER_TEMP/native-binding-signing-canary"
+          cd "$RUNNER_TEMP/native-binding-signing-canary"
+          printf '%s\n' '{"schema":"native.binding-signing-canary.v1","authority":false,"purpose":"keyless issuer and signer identity probe only"}' > native.binding-signing-canary.v1.json
+          sha256sum native.binding-signing-canary.v1.json
+      - name: Create genuine keyless attestation of the synthetic file only
+        id: attestation
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: ${{ runner.temp }}/native-binding-signing-canary/native.binding-signing-canary.v1.json
+          show-summary: false
+      - name: Verify genuine signature and exact caller with official GitHub verifier
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attestation.outputs.bundle-path }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/native-binding-signing-canary"
+          cp -- "$BUNDLE" native.binding-signing-canary.v1.sigstore.json
+          gh attestation verify native.binding-signing-canary.v1.json \
+            --bundle native.binding-signing-canary.v1.sigstore.json \
+            --repo native-rs/sdk \
+            --signer-workflow native-rs/sdk/.github/workflows/keyless-canary-reusable.yml \
+            --source-ref refs/heads/security/binding-signature-canary \
+            --source-digest "$GITHUB_SHA" --deny-self-hosted-runners \
+            --format json > verified.json
+          sha256sum native.binding-signing-canary.v1.sigstore.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: no-authority-genuine-keyless-probe
+          path: |
+            ${{ runner.temp }}/native-binding-signing-canary/native.binding-signing-canary.v1.json
+            ${{ runner.temp }}/native-binding-signing-canary/native.binding-signing-canary.v1.sigstore.json
+            ${{ runner.temp }}/native-binding-signing-canary/verified.json
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,16 @@
+# Probe only: cannot publish an application, sign a release manifest, or
+# authorize integration. No PR trigger, checkout, inputs or long-lived key.
+name: Synthetic keyless attestation probe
+on:
+  push:
+    branches:
+      - security/binding-signature-canary
+permissions: {}
+jobs:
+  signature-canary:
+    if: github.event_name == 'push' && github.repository == 'native-rs/sdk' && github.repository_id == '1491169353' && github.repository_owner_id == '367345899' && github.ref == 'refs/heads/security/binding-signature-canary'
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    uses: native-rs/sdk/.github/workflows/keyless-canary-reusable.yml@0eff358be3b84ab7bdb9796a18cbc0f2654a2589
