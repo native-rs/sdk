@@ -46,6 +46,7 @@ jobs:
             commit: a326821d60a0636df05bcd207c0243fa1360f86e
             component: native.clip
             tag: v0.9.10
+            asset_id: 930576065
             asset: Clip-Preview-Setup-0.9.10-x64.exe
             asset_sha: 6b5907614214c48703419ef323d35b69eed9b9fa6f063e785ba6ab597524dd73
             asset_bytes: 6539832
@@ -58,6 +59,7 @@ jobs:
             commit: 50abdd398f0761d18a96ef3b45cf6e9aeb74ff73
             component: native.srez
             tag: v0.1.27
+            asset_id: 928342170
             asset: Srez-Preview-Setup-0.1.27-x64.exe
             asset_sha: 23ea6a6d43a7af2a128aecda111149f4c2a29278e81ed5ce48638156e1e60abe
             asset_bytes: 16869689
@@ -86,6 +88,7 @@ jobs:
         shell: pwsh
         env:
           MATRIX: ${{ toJSON(matrix) }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference='Stop'
           if($env:GITHUB_REPOSITORY -cne 'native-rs/sdk' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Only isolated SDK test runner'}
@@ -93,7 +96,11 @@ jobs:
           $root=Join-Path $env:RUNNER_TEMP 'native-binding-qa'
           $null=New-Item -ItemType Directory $root
           $asset=Join-Path $root 'package.exe'
-          Invoke-WebRequest "https://github.com/$($v.repo)/releases/download/$($v.tag)/$($v.asset)" -OutFile $asset -TimeoutSec 120
+          # Exact binary selector used by independent Windows production gate.
+          $args=@('api','-H','"Accept: application/octet-stream"', "repos/$($v.repo)/releases/assets/$($v.asset_id)")
+          $proc=Start-Process gh -ArgumentList $args -RedirectStandardOutput $asset -PassThru -Wait -NoNewWindow
+          Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue
+          if($proc.ExitCode){throw 'Exact public release API download failed'}
           if((Get-Item $asset).Length -ne $v.asset_bytes -or (Get-FileHash $asset).Hash -ine $v.asset_sha){throw 'Wrong public canary package'}
           # This is deliberately not native.binding-release.v1. Its source is
           # this SDK test run (not the published component commit); no authority
