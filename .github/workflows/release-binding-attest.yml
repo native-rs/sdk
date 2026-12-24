@@ -241,7 +241,7 @@ jobs:
                    and job["run_id"] == run_id and job["run_attempt"] == attempt and job["started_at"] and job["completed_at"]
                    and "windows-2025" in job["labels"], "Windows binding job failed")
               artifacts = paginate(f"{path}/actions/runs/{run_id}/artifacts","artifacts")
-              a = once(artifacts, lambda x: x["name"] == case[7], "same-run immutable evidence")
+              a = once(artifacts, lambda x: x["name"] == f"{case[7]}-attempt-{attempt}", "same-run immutable evidence")
               need(a["expired"] is False and positive(a["id"]) and positive(a["size_in_bytes"])
                    and a["size_in_bytes"] <= MAX_PROOF_ZIP
                    and a["workflow_run"]["id"] == run_id and a["workflow_run"]["head_sha"] == commit
@@ -305,7 +305,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         id: upload
         with:
-          name: native-binding-validated-manifest
+          name: native-binding-validated-manifest-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-binding/native.binding-release.v1.json
           if-no-files-found: error
           retention-days: 7
@@ -430,7 +430,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         id: upload
         with:
-          name: native-binding-independent-installed-proof
+          name: native-binding-independent-installed-proof-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-binding-pinned-qa/binding-evidence/*.json
           if-no-files-found: error
           retention-days: 7
@@ -505,7 +505,7 @@ jobs:
           w=artifact["workflow_run"]
           require(j["conclusion"]=="success" and j["run_id"]==run and j["run_attempt"]==attempt
                   and j["head_sha"]==p["commit"] and j["id"]>0 and "windows-2025" in j["labels"]
-                  and artifact["id"]==aid and artifact["name"]=="native-binding-independent-installed-proof"
+                  and artifact["id"]==aid and artifact["name"]==f"native-binding-independent-installed-proof-attempt-{attempt}"
                   and artifact["expired"] is False and 0<artifact["size_in_bytes"]<=65536
                   and w["id"]==run and w["head_sha"]==p["commit"] and w["repository_id"]==rid
                   and w["head_repository_id"]==rid and w["head_branch"]=="main"
@@ -547,7 +547,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         id: upload
         with:
-          name: native-binding-sealed-manifest
+          name: native-binding-sealed-manifest-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-binding-sealed/native.binding-release.v1.json
           if-no-files-found: error
           retention-days: 7
@@ -703,7 +703,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         id: upload
         with:
-          name: native-binding-signed-manifest
+          name: native-binding-signed-manifest-attempt-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/native-binding-signed/native.binding-release.v1.json
             ${{ runner.temp }}/native-binding-signed/native.binding-release.v1.sigstore.json

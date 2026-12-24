@@ -16,8 +16,8 @@ It accepts only a push to main in the two official public repositories:
 
 | Component | Repository ID | Caller workflow | Exact Windows evidence |
 | --- | ---: | --- | --- |
-| Clip | 1491166842 | .github/workflows/windows.yml | binding-evidence-native-preview-clean |
-| Срез | 1491166455 | .github/workflows/release.yml | evidence-srez-native-binding-clean |
+| Clip | 1491166842 | .github/workflows/windows.yml | binding-evidence-native-preview-clean-attempt-N |
+| Срез | 1491166455 | .github/workflows/release.yml | evidence-srez-native-binding-clean-attempt-N |
 
 Organization ID: 367345899. Both producer repositories must retain reviewed
 main and protected version tags; a publisher who can change trusted main and
@@ -80,7 +80,8 @@ current stable public metadata matching every bound identity before granting
 live IPC. These fields are not an installation request or a user's hotkey
 consent. No installer is attached to the signed manifest artifact.
 
-The workflow returns `artifact_id`, `artifact_digest` (archive SHA-256),
+All new authoritative artifacts have the exact `-attempt-N` suffix,
+including the final `native-binding-signed-manifest-attempt-N`. The workflow returns `artifact_id`, `artifact_digest` (archive SHA-256),
 `manifest_sha`, `bundle_sha`, `signer_sha` (observed certificate digest), and
 `attestation_id`. These outputs are not trust anchors. The caller finalizer
 must compare the archive/files to their exact returned SHA-256, compare
