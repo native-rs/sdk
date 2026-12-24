@@ -88,6 +88,55 @@ class Policy(unittest.TestCase):
             z.writestr(self.case[9],json.dumps(self.doc).encode() if raw is None else raw)
             if extra:z.writestr("extra.json","{}")
         return f.getvalue()
+    def stage(self, mutate=None, extra=None, badside=False, symlink=False):
+        native=self.p["asset_name"]
+        side=(self.p["asset_sha256"]+"  "+native+"\n").encode()
+        other="Clip-Setup-1.0.0.exe"
+        rows=[dict(id=i,name=n,size=len(b),digest="sha256:"+digest(b),state="uploaded")
+              for i,(n,b) in enumerate([(native,self.pkg),(native+".sha256",side),(other,b"other"),(other+".sha256",b"other side")],1)]
+        r={"commit":self.commit,"tag":"v1.0.0","run":17,"attempt":1,"release_id":3,
+           "previous_id":2,"previous_tag":"v0.9.9","assets":rows}
+        envelope={"schema":"native.binding-stage.v1","repository_id":self.case[0],"component":self.case[1],"receipt":r}
+        if mutate: mutate(envelope)
+        raw=json.dumps(envelope).encode()
+        f=io.BytesIO()
+        with zipfile.ZipFile(f,"w") as z:
+            z.writestr("native.binding-stage.v1.json",raw)
+            if symlink:
+                i=zipfile.ZipInfo(native);i.create_system=3;i.external_attr=0o120777<<16
+                z.writestr(i,self.pkg)
+            else: z.writestr(native,self.pkg)
+            z.writestr(native+".sha256",side+b"x" if badside else side)
+            if extra:z.writestr(extra,b"x")
+        return f.getvalue(),raw
+    def test_stage_exact_and_refusals(self):
+        raw,receipt=self.stage()
+        r,asset,installer,rs=scope["stage_open"](raw,self.case,self.commit,17,1,self.doc,self.p)
+        self.assertEqual(installer,self.pkg);self.assertEqual(rs,digest(receipt))
+        self.assertTrue(scope["latest_matches"]({"id":2,"tag_name":"v0.9.9","draft":False,"prerelease":False},r))
+        self.assertFalse(scope["latest_matches"]({"id":5,"tag_name":"v1.0.1","draft":False,"prerelease":False},r))
+        for kw in ({"mutate":lambda e:e.update(repository_id=2)},{"mutate":lambda e:e["receipt"].update(attempt=2)},
+                   {"mutate":lambda e:e["receipt"].update(previous_id=3)},{"mutate":lambda e:e["receipt"]["assets"][0].update(digest="sha256:"+"a"*64)},
+                   {"mutate":lambda e:e["receipt"]["assets"][0].update(id=2)},{"extra":"../foreign.exe"}, {"badside":True},{"symlink":True}):
+            with self.subTest(kw=kw),self.assertRaises(ValueError):
+                bad,_=self.stage(**kw)
+                scope["stage_open"](bad,self.case,self.commit,17,1,self.doc,self.p)
+    def test_stage_origin_switch(self):
+        from unittest.mock import patch
+        raw,_=self.stage()
+        job={"name":"prepare-draft","conclusion":"success","head_sha":self.commit,"run_id":17,"run_attempt":1,"id":2,
+             "started_at":"2026-01-01T00:00:00Z","completed_at":"2026-01-01T00:00:02Z","labels":["ubuntu-latest"]}
+        a={"name":"native-binding-stage-attempt-1","expired":False,"id":7,"size_in_bytes":len(raw),"digest":"sha256:"+digest(raw),
+           "created_at":"2026-01-01T00:00:01Z","workflow_run":{"id":17,"head_sha":self.commit,"repository_id":self.case[0],
+                   "head_repository_id":self.case[0],"head_branch":"main"}}
+        with patch.dict(scope,gh=lambda *args,**kw:raw):
+            self.assertEqual(scope["stage_origin"]("repos/"+self.repo,self.case,self.commit,17,1,[job],[a]),(job,a,raw))
+            for row,key,v in [(job,"run_attempt",2),(job,"name","untrusted"),(job,"conclusion","failure"),(a,"digest","sha256:"+"a"*64),
+                              (a,"name","native-binding-stage-attempt-2"),(a["workflow_run"],"head_branch","other")]:
+                old=row[key];row[key]=v
+                with self.assertRaises(ValueError):
+                    scope["stage_origin"]("repos/"+self.repo,self.case,self.commit,17,1,[job],[a])
+                row[key]=old
     def test_artifact_zip_media(self):
         from unittest.mock import patch
         route="repos/native-rs/sdk/actions/artifacts/123/zip"
@@ -127,6 +176,7 @@ class Policy(unittest.TestCase):
         self.assertNotIn("/commits/",yaml)
         self.assertEqual(yaml.count("def ref_matches("),3)
         self.assertEqual(yaml.count("/git/ref/heads/main"),3)
+        self.assertEqual(yaml.count("/git/ref/heads/{branch}"),1)
         self.assertEqual(yaml.count("/git/ref/tags/"),4)
     def test_context_switch(self):
         for k,v in (("GITHUB_REPOSITORY_ID","42"),("GITHUB_REPOSITORY_OWNER_ID","42"),
