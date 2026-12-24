@@ -15,6 +15,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check release-attestation draft policy offline (no signature)
+        if: runner.os == 'Linux'
+        run: python3 tools/test-binding-release-attest.py
       - run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
       - run: cargo +1.100.1 test --workspace --all-features --locked
       - run: cargo +1.100.1 fmt --all -- --check
