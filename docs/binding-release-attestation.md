@@ -29,23 +29,21 @@ workflow run, not a cryptographically identified job. The exact known artifact
 name, immutable archive ID/hash, same run/source, creation timestamp within
 the exact successful hosted Windows job and installed receipt are checked.
 These are not a defense against a malicious authorized publisher deliberately
-faking its own QA. The reusable workflow does not execute caller files, run any
-downloaded installer or select a caller-supplied path.
+faking its own QA. The signer does not execute caller files, run any downloaded installer or select a caller-supplied path. The separate isolated independent QA job executes only the exact validated candidate package.
 
 The caller first completes its existing Windows gates, creates the version tag
 targeting the exact source SHA and stages a *draft* containing the normal
 installer families and their current checksums. Existing public releases are
 refused. Do not publish the draft before signing. Assembly retrieves the exact
 same-run native package evidence, checks GitHub repo/run/attempt/job/immutable
-artifact, exact package metadata, official draft installer bytes and checksum,
+artifact, exact stage producer job and immutable stage ZIP, stage receipt, exact native installer bytes and checksum,
 then parses native-setup's authenticated footer and payload without executing
 it. The PE digest and size must match the installed Windows proof. The SDK
 and Bridge revisions must match the exact source's Cargo.lock. Any mismatch
 stops signing, not just claims validation.
 
 A read-only assembly job has no OIDC permission. A separate disposable
-Windows Server 2025 job downloads the exact draft installer by numeric asset
-ID, checks it, then executes the previously reviewed clean Windows QA
+Windows Server 2025 job downloads the exact validated stage artifact by immutable artifact ID, checks the receipt and package/sidecar bytes, then executes the previously reviewed clean Windows QA
 fixture from an immutable historical source revision, not the new caller:
 Clip a326821d60a0636df05bcd207c0243fa1360f86e and Srez
 50abdd398f0761d18a96ef3b45cf6e9aeb74ff73. It compiles the corresponding fixed
@@ -69,20 +67,19 @@ executes no caller code. It self-verifies the resulting bundle with GitHub CLI
 and exact source/workflow constraints before uploading only these two small files. The OIDC/attestation
 write scopes are confined to this one Linux job. It signs only the sealed
 single-subject manifest and cannot write releases. The independent job and
-seal still have read-only permissions. The signer rechecks the exact untouched
-draft and current tag/main before and after signing; verified certificate
+seal still have read-only permissions. The signer rechecks the exact immutable stage metadata, previous public Latest and current tag/main before and after signing; verified certificate
 claims must identify the exact immutable reusable workflow and invocation.
 A separate synthetic probe has confirmed these real certificate fields and
 Rekor verification, but it is never production authority.
 
 - `native.binding-release.v1.json`: schema + sdk_rev + bridge_rev + proof (exact
   component identity, stable release ID and tag, commit, asset ID/SHA/size,
-  installed PE SHA/size, real independent Windows evidence job/run/attempt/artifact ID and ZIP hash).
+  installed PE SHA/size, real independent Windows evidence job/run/attempt/artifact ID and ZIP hash, plus `stage_job`, `stage_artifact`, `stage_sha256` (raw ZIP), `stage_receipt_sha256` (raw inner envelope JSON)).
 - `native.binding-release.v1.sigstore.json`: genuine GitHub/Sigstore SLSA v1
   provenance bundle for the SHA-256 of exactly that manifest.
 
 The manifest contains the intended normal-release flag; the signer validates
-a *draft* with prerelease=false. It does not claim publication; Hub must verify
+the staged receipt from a distinct write-scoped producer; the independent finalizer verifies actual unpublished draft with prerelease=false. The signer cannot read private draft releases with contents:read and does not request that scope. It does not claim publication; Hub must verify
 current stable public metadata matching every bound identity before granting
 live IPC. These fields are not an installation request or a user's hotkey
 consent. No installer is attached to the signed manifest artifact.
@@ -104,15 +101,16 @@ Without all outputs and checks it must refuse promotion. No unsigned fallback.
    reusable signer call (contents: read, actions: read,
    attestations: write, id-token: write), finalizer (contents: write). Use the exact reviewed
    reusable workflow commit. The reusable workflow itself has no publish scope.
-2. Finalizer downloads the signer artifact from the same run and verifies
+2. The exact privileged stage job (`publish` Srez, `prepare-draft` Clip) uploads a current `native-binding-stage-attempt-N` ZIP with exactly three root entries: `native.binding-stage.v1.json`, exact native setup EXE, and canonical SHA-256 sidecar. The strict envelope is `{schema,repository_id,component,receipt:{commit,tag,run,attempt,release_id,previous_id,previous_tag,assets:[{id,name,size,digest,state}]}}`. Each asset row is the full write-scoped actual draft snapshot (4 Clip, 6 Srez); native bytes and IDs must match installed proof and canonical checksum. The read-only signer validates the stage archive provenance and current public Latest, not draft API visibility.
+3. Finalizer downloads the signer artifact from the same run and verifies
    signature with exact signer SHA, source SHA/ref, issuer, source/owner IDs,
    exact caller workflow, github-hosted runner and run/attempt, and exact
-   published manifest+asset identities before uploading
+   stage job/archive/inner receipt IDs and raw SHA-256, redownloads and validates actual complete draft asset bytes with its existing write-scoped token, and verifies manifest+asset identities before uploading
    the two metadata attachments. Ensure tag/commit, draft release ID, setup
    asset ID/digest/size and intended ordinary release all match; refuse
    overwritten or partial authority files. Publish only now; anonymously
    re-fetch both signed metadata assets and setup checksum.
-3. Independently validate a real hosted Sigstore bundle in Hub. Confirm actual
+4. Independently validate a real hosted Sigstore bundle in Hub. Confirm actual
    issuer, source repository/owner numeric claims, source digest/ref, GitHub-hosted
    runner claim, and the precise immutable signer SAN/digest, rather than
    guessing the cert fields. Verify trusted timestamp, certificate, transparency
@@ -120,7 +118,7 @@ Without all outputs and checks it must refuse promotion. No unsigned fallback.
    fallback. The synthetic probe verified real signer/caller certificate fields, but a
    production bundle still needs the real caller release and Hub verification. Verification must work without installing gh on
    the user's machine.
-4. Only then enable new-releases authority in Hub. Old narrow reviewed proof
+5. Only then enable new-releases authority in Hub. Old narrow reviewed proof
    remains compatible; no unsigned manifest ever new-authorizes IPC. The
    installed receipt/ARP/PID, held paths, exact PE, normal isolated setup
    family and original Bridge path checks remain mandatory. Consent lives
