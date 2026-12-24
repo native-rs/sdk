@@ -51,6 +51,12 @@ jobs:
           ref: ${{ matrix.commit }}
           path: pinned-qa
           persist-credentials: false
+      - name: Isolate pinned QA checkout from the caller Cargo workspace
+        shell: pwsh
+        run: |
+          $dest=Join-Path $env:RUNNER_TEMP 'native-binding-pinned-qa'
+          if(Test-Path $dest){throw 'Expected isolated fixture checkout'}
+          Copy-Item -LiteralPath 'pinned-qa' -Destination $dest -Recurse -Force
       - name: Fetch exact public setup and create non-authorizing fixture metadata
         shell: pwsh
         env:
@@ -74,7 +80,7 @@ jobs:
           }|ConvertTo-Json -Depth 6|Set-Content (Join-Path $root 'native.binding-release.v1.json')
       - name: Build exact reviewed Bridge probe
         shell: pwsh
-        working-directory: pinned-qa
+        working-directory: ${{ runner.temp }}/native-binding-pinned-qa
         env:
           MATRIX: ${{ toJSON(matrix) }}
         run: |
@@ -92,17 +98,17 @@ jobs:
         run: |
           # Extract from a fixed named step in this checked-out candidate SDK.
           # No manifest-controlled names or code. This is a disposable PR test.
-          python -c "from pathlib import Path; text=Path('.github/workflows/release-binding-attest.yml').read_text(); body=text.split('      - name: Exercise installed package independently on fresh hosted Windows\n',1)[1].split('        run: |\n',1)[1].split('\n      - name: Seal independently installed proof',1)[0]; code='\n'.join(line[10:] for line in body.split('\n')); Path('pinned-qa/canary-exercise.ps1').write_text(code,encoding='utf-8')"
+          python -c "import os; from pathlib import Path; text=Path('.github/workflows/release-binding-attest.yml').read_text(); body=text.split('      - name: Exercise installed package independently on fresh hosted Windows\n',1)[1].split('        run: |\n',1)[1].split('\n      - name: Seal independently installed proof',1)[0]; code='\n'.join(line[10:] for line in body.split('\n')); (Path(os.environ['RUNNER_TEMP'])/'native-binding-pinned-qa/canary-exercise.ps1').write_text(code,encoding='utf-8')"
           if($LASTEXITCODE){exit $LASTEXITCODE}
       - name: Run actual independent Windows exercise; no token or OIDC
         shell: pwsh
-        working-directory: pinned-qa
+        working-directory: ${{ runner.temp }}/native-binding-pinned-qa
         run: |
           pwsh -NoLogo -NoProfile -File ./canary-exercise.ps1
           if($LASTEXITCODE){exit $LASTEXITCODE}
       - name: Check synthetic canary receipt is exact and not a production source
         shell: pwsh
-        working-directory: pinned-qa
+        working-directory: ${{ runner.temp }}/native-binding-pinned-qa
         env:
           MATRIX: ${{ toJSON(matrix) }}
         run: |
@@ -127,6 +133,6 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: no-authority-canary-${{ matrix.component }}
-          path: pinned-qa/canary-result.json
+          path: ${{ runner.temp }}/native-binding-pinned-qa/canary-result.json
           retention-days: 7
           if-no-files-found: error

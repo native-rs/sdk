@@ -326,6 +326,12 @@ jobs:
           artifact-ids: ${{ needs.assemble.outputs.artifact_id }}
           merge-multiple: true
           path: ${{ runner.temp }}/native-binding-qa
+      - name: Isolate pinned QA checkout from the caller Cargo workspace
+        shell: pwsh
+        run: |
+          $dest=Join-Path $env:RUNNER_TEMP 'native-binding-pinned-qa'
+          if(Test-Path $dest){throw 'Expected isolated fixture checkout'}
+          Copy-Item -LiteralPath 'pinned-qa' -Destination $dest -Recurse -Force
       - name: Fetch exact draft setup with read-only credentials before executing anything
         env:
           GH_TOKEN: ${{ github.token }}
@@ -347,7 +353,7 @@ jobs:
              (Get-FileHash $out -Algorithm SHA256).Hash -ine $p.asset_sha256){throw 'Exact setup download failed'}
       - name: Build the reviewed Bridge probe BEFORE starting the untrusted installer
         shell: pwsh
-        working-directory: pinned-qa
+        working-directory: ${{ runner.temp }}/native-binding-pinned-qa
         run: |
           $ErrorActionPreference='Stop'
           $head=(git rev-parse HEAD).Trim()
@@ -361,7 +367,7 @@ jobs:
           if($LASTEXITCODE){exit $LASTEXITCODE}
       - name: Exercise installed package independently on fresh hosted Windows
         shell: pwsh
-        working-directory: pinned-qa
+        working-directory: ${{ runner.temp }}/native-binding-pinned-qa
         run: |
           $ErrorActionPreference='Stop'
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GH_TOKEN -or $env:GITHUB_TOKEN -or $env:ACTIONS_ID_TOKEN_REQUEST_TOKEN){throw 'Independent QA needs no credentials or OIDC'}
@@ -399,7 +405,7 @@ jobs:
       - name: Seal independently installed proof
         id: seal
         shell: pwsh
-        working-directory: pinned-qa
+        working-directory: ${{ runner.temp }}/native-binding-pinned-qa
         run: |
           $ErrorActionPreference='Stop'
           $files=@(Get-ChildItem binding-evidence -File)
@@ -409,7 +415,7 @@ jobs:
         id: upload
         with:
           name: native-binding-independent-installed-proof
-          path: pinned-qa/binding-evidence/*.json
+          path: ${{ runner.temp }}/native-binding-pinned-qa/binding-evidence/*.json
           if-no-files-found: error
           retention-days: 7
 
