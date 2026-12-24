@@ -10,6 +10,31 @@ on:
 permissions:
   contents: read
 jobs:
+  artifact-zip-transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Write non-authorizing fixture
+        run: printf '%s\\n' '{"schema":"native.binding-transport-canary.v1","authority":false}' > transport-canary.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        id: upload
+        with:
+          name: no-authority-zip-transport-attempt-${{ github.run_attempt }}
+          path: transport-canary.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Exercise actual assemble and seal ZIP transport with verified bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.upload.outputs.artifact-digest }}
+        run: python3 tools/test-binding-release-attest.py --hosted-zip
   installed:
     runs-on: windows-2025
     timeout-minutes: 75
